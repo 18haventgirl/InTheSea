@@ -3,6 +3,7 @@ package com.ricebaby.video.ui.detail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ricebaby.video.data.db.HistoryEntity
 import com.ricebaby.video.data.db.SourceDao
 import com.ricebaby.video.data.settings.SettingsRepository
 import com.ricebaby.video.net.DetailClient
@@ -28,10 +29,19 @@ data class DetailUiState(
     val activeLine: Int = 0,
     val selectedEpisode: Int = 0,
     val episodePicked: Boolean = false,
-    val hasHistory: Boolean = false,
+    val historyUpdatedAt: Long? = null,
     val title: String = "",
     val poster: String? = null,
-)
+) {
+    val hasHistory: Boolean get() = historyUpdatedAt != null
+
+    // 播放失败或立即退出时，数据库可能仍是上次的进度，不能覆盖刚刚手选的集数。
+    internal fun withHistory(record: HistoryEntity?): DetailUiState {
+        val episodes = detail?.episodes ?: return this
+        if (record == null || record.updatedAt == historyUpdatedAt || record.episodeIndex !in episodes.indices) return this
+        return copy(selectedEpisode = record.episodeIndex, episodePicked = false, historyUpdatedAt = record.updatedAt)
+    }
+}
 
 @HiltViewModel
 class DetailViewModel @Inject constructor(
@@ -75,11 +85,15 @@ class DetailViewModel @Inject constructor(
         loadedBaseUrl = null
         _uiState.value = _uiState.value.copy(
             activeLine = index,
+            // 换线期间不能继续展示前一条线路的集数、简介或画质。
+            detail = null,
+            title = target.name,
+            poster = target.pic?.takeIf { it.isNotBlank() } ?: p.target.pic,
             loading = true,
             error = null,
             selectedEpisode = 0,
             episodePicked = false,
-            hasHistory = false,
+            historyUpdatedAt = null,
         )
         lineJob = viewModelScope.launch {
             val instance = settingsRepository.state.first().activeInstance
@@ -95,16 +109,13 @@ class DetailViewModel @Inject constructor(
             when (val outcome = detailClient.fetch(instance.baseUrl, target.vodId, sourceEntity)) {
                 is DetailOutcome.Success -> {
                     val record = history.find(target.source, target.vodId)
-                    val episode = record?.episodeIndex?.takeIf { it in outcome.detail.episodes.indices }
                     loadedBaseUrl = instance.baseUrl
                     _uiState.value = _uiState.value.copy(
                         loading = false,
                         detail = outcome.detail,
-                        selectedEpisode = episode ?: 0,
-                        hasHistory = episode != null,
-                        poster = outcome.detail.pic ?: target.pic,
+                        poster = outcome.detail.pic?.takeIf { it.isNotBlank() } ?: _uiState.value.poster,
                         title = outcome.detail.name.ifBlank { target.name },
-                    )
+                    ).withHistory(record)
                 }
 
                 is DetailOutcome.Failed -> {
@@ -130,13 +141,10 @@ class DetailViewModel @Inject constructor(
         returningFromPlayer = false
         val current = _uiState.value
         val target = payload?.candidates?.getOrNull(current.activeLine) ?: return
-        val detail = current.detail ?: return
-        if (current.loading || current.error != null) return
+        if (current.detail == null || current.loading || current.error != null) return
         viewModelScope.launch {
-            val record = history.find(target.source, target.vodId) ?: return@launch
-            if (current === _uiState.value && record.episodeIndex in detail.episodes.indices) {
-                _uiState.value = current.copy(selectedEpisode = record.episodeIndex, episodePicked = false, hasHistory = true)
-            }
+            val record = history.find(target.source, target.vodId)
+            if (current === _uiState.value) _uiState.value = current.withHistory(record)
         }
     }
 

@@ -22,11 +22,11 @@ class WatchlistViewModel @Inject constructor(
     private val detailRegistry: DetailRegistry,
 ) : ViewModel() {
 
-    // 两个页面各自订阅，不因播放进度写入而重新加载收藏。
+    // null 表示 Room 尚未发出首批数据，避免先显示空页面。两个页面各自订阅，不因播放进度写入而重新加载收藏。
     val favorites = favoriteDao.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val history = historyDao.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun removeFavorite(source: String, vodId: String) = viewModelScope.launch {
         favoriteDao.remove(source, vodId)

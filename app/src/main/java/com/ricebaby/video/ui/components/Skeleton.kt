@@ -8,25 +8,22 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.ricebaby.video.ui.theme.Dimens
 
@@ -47,13 +44,13 @@ fun Modifier.shimmer(
     shape: Shape = RoundedCornerShape(Dimens.posterCorner),
 ): Modifier {
     val base = MaterialTheme.colorScheme.surfaceVariant
-    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)
+    val highlight = if (base.luminance() < .5f) Color(0x1A95DAFF) else Color(0x7AFFFFFF)
     return clip(shape).drawWithCache {
         val band = size.width.coerceAtLeast(1f)
-        val brush = Brush.linearGradient(
-            colors = listOf(highlight.copy(alpha = 0f), highlight, highlight.copy(alpha = 0f)),
-            start = Offset(band * 0.2f, 0f),
-            end = Offset(band * 0.8f, size.height * 0.2f),
+        val clear = highlight.copy(alpha = 0f)
+        val brush = Brush.horizontalGradient(
+            0f to clear, .25f to clear, .54f to highlight, .85f to clear, 1f to clear,
+            endX = band,
         )
         onDrawBehind {
             drawRect(base)
@@ -70,28 +67,15 @@ fun PosterSkeleton(progress: State<Float>, modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f)
+                .aspectRatio(PosterAspectRatio)
                 .shimmer(progress),
         )
         Box(
             Modifier
-                .padding(top = Dimens.sm)
+                .padding(top = Dimens.xs)
                 .fillMaxWidth(0.82f)
-                .height(14.dp)
+                .height(18.dp)
                 .shimmer(progress, RoundedCornerShape(6.dp)),
-        )
-    }
-}
-
-@Composable
-fun EmptyState(text: String, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(Dimens.xxl),
         )
     }
 }

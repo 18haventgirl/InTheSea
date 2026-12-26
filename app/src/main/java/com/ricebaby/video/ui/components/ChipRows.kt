@@ -2,30 +2,42 @@ package com.ricebaby.video.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,76 +45,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ricebaby.video.ui.theme.Dimens
-
-/** 「管理」入口与选中胶囊等高。 */
-private val ChipHeight = 32.dp
-
-/** 行间距与列间距统一 4dp：胶囊本身已无触控死带，再留空白就散了 */
-private val ChipVerticalGap = 4.dp
-
-/** 按实际测量宽度换行。第三行确实存在时才放置展开按钮，折叠时不测量后续行。 */
-@Composable
-internal fun CollapsibleChipRow(
-    expandLabel: String,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    var expanded by rememberSaveable(expandLabel) { mutableStateOf(false) }
-    Layout(
-        modifier = modifier.animateContentSize(tween(200)),
-        content = {
-            content()
-            Text(
-                if (expanded) "收起" else expandLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(Dimens.sm))
-                    .clickable { expanded = !expanded }
-                    .padding(Dimens.xs),
-            )
-        },
-    ) { children, constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val gap = Dimens.xs.roundToPx()
-        val rows = mutableListOf<MutableList<Placeable>>()
-        var used = 0
-        var overflow = false
-        for (i in 0 until children.lastIndex) {
-            val chip = children[i].measure(loose)
-            if (rows.isEmpty() || used + chip.width > constraints.maxWidth) {
-                if (rows.size == 2) overflow = true
-                if (overflow && !expanded) break
-                rows.add(mutableListOf())
-                used = 0
-            }
-            rows.last().add(chip)
-            used += chip.width + gap
-        }
-        if (overflow) rows.add(mutableListOf(children.last().measure(loose)))
-        val heights = rows.map { row -> row.maxOf { it.height } }
-        val height = heights.sum() + gap * (rows.size - 1).coerceAtLeast(0)
-        layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
-            var y = 0
-            rows.forEachIndexed { index, row ->
-                var x = 0
-                row.forEach { chip ->
-                    chip.placeRelative(x, y + (heights[index] - chip.height) / 2)
-                    x += chip.width + gap
-                }
-                y += heights[index] + gap
-            }
-        }
-    }
-}
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun LineChipRow(
@@ -111,9 +71,45 @@ fun LineChipRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    CollapsibleChipRow("展开全部 ${lines.size} 条线路", modifier) {
-        lines.forEachIndexed { index, name ->
-            SelectChip(label = name, selected = index == selected, onClick = { onSelect(index) })
+    var expanded by rememberSaveable(lines) { mutableStateOf(false) }
+    Layout(
+        modifier = modifier.animateContentSize(tween(200)),
+        content = {
+            lines.forEachIndexed { index, name ->
+                SelectChip(label = name, selected = index == selected, onClick = { onSelect(index) })
+            }
+            Text("播放线路", style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "收起" else "全部 ${lines.size} 条")
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+            }
+        },
+    ) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = Dimens.xs.roundToPx()
+        val chips = arrayOfNulls<Placeable>(lines.size)
+        fun measure(index: Int) = chips[index] ?: children[index].measure(loose).also { chips[index] = it }
+        val plan = lineRows(lines.size, selected, expanded, constraints.maxWidth, gap) { measure(it).width }
+        val title = children[lines.size].measure(loose)
+        val action = if (plan.hasMore) {
+            children.last().measure(loose.copy(maxWidth = (loose.maxWidth - title.width).coerceAtLeast(0)))
+        } else null
+        val header = maxOf(title.height + gap, action?.height ?: 0)
+        val heights = plan.rows.map { row -> row.maxOf { measure(it).height } }
+        val height = (header + heights.sum()).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(constraints.maxWidth, height) {
+            title.placeRelative(0, (header - title.height) / 2)
+            action?.placeRelative(constraints.maxWidth - action.width, (header - action.height) / 2)
+            var y = header
+            plan.rows.forEachIndexed { index, row ->
+                var x = 0
+                row.forEach { id ->
+                    val chip = checkNotNull(chips[id])
+                    chip.placeRelative(x, y + (heights[index] - chip.height) / 2)
+                    x += chip.width + gap
+                }
+                y += heights[index]
+            }
         }
     }
 }
@@ -184,7 +180,7 @@ private fun EpisodeButtons(
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-        verticalArrangement = Arrangement.spacedBy(ChipVerticalGap),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
         modifier = modifier,
     ) {
         for (index in range) {
@@ -193,11 +189,7 @@ private fun EpisodeButtons(
     }
 }
 
-/**
- * 首页标签行：标签与「管理」排在同一条 FlowRow 里，
- * 否则管理按钮会被并排的 Column 顶到行首，跟标签不在同一水平线上。
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** 固定管理入口，当前标签在切换电影、剧集与恢复页面时仍然可见。 */
 @Composable
 fun TagChipRow(
     tags: List<String>,
@@ -206,39 +198,58 @@ fun TagChipRow(
     onManage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-        verticalArrangement = Arrangement.spacedBy(ChipVerticalGap),
-        itemVerticalAlignment = Alignment.CenterVertically,
-        modifier = modifier,
-    ) {
-        tags.forEach { tag ->
-            SelectChip(label = tag, selected = tag == selected, onClick = { onSelect(tag) })
-        }
-        Box(
-            modifier = Modifier
-                .height(ChipHeight)
-                .clip(RoundedCornerShape(Dimens.pillCorner))
-                .clickable(onClick = onManage)
-                .padding(horizontal = Dimens.sm),
-            contentAlignment = Alignment.Center,
-        ) {
-            androidx.compose.foundation.layout.Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Icon(
-                    Icons.Outlined.Tune,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    "管理",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+    val scroll = rememberLazyListState()
+    val density = LocalDensity.current
+    LaunchedEffect(tags, selected, density) {
+        val index = tags.indexOf(selected)
+        if (index < 0) return@LaunchedEffect
+        val edge = with(density) { 22.dp.roundToPx() }
+        // 只在视口宽度或选中项变化时定位，不跟随手指的横向浏览反复拉回。
+        snapshotFlow { scroll.layoutInfo.viewportSize.width }.collectLatest { width ->
+            if (width == 0) return@collectLatest
+            val current = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == selected }
+            val left = if (scroll.canScrollBackward) edge else 0
+            val right = if (scroll.canScrollForward) width - edge else width
+            if (current == null || current.offset < left || current.offset + current.size > right) {
+                scroll.animateScrollToItem(index, -edge)
             }
         }
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(Modifier.weight(1f).selectableGroup().fadeScrollEdges(scroll), state = scroll) {
+            items(tags, key = { it }) { tag ->
+                val active = tag == selected
+                val indicator = animateFloatAsState(if (active) 1f else 0f, tween(180), label = "category")
+                val accent = MaterialTheme.colorScheme.primary
+                Box(
+                    Modifier.widthIn(min = Dimens.touch).heightIn(min = Dimens.touch)
+                        .clip(RoundedCornerShape(Dimens.md))
+                        .selectable(active, role = Role.Tab) { onSelect(tag) }
+                        .drawWithCache {
+                            val span = 20.dp.toPx()
+                            val start = (size.width - span) / 2
+                            val stroke = Brush.horizontalGradient(
+                                listOf(accent, Color(0xFF00BDE2)), startX = start, endX = start + span,
+                            )
+                            onDrawBehind {
+                                val length = span * indicator.value
+                                if (length > 0f) drawRoundRect(
+                                    stroke, Offset((size.width - length) / 2, size.height - 6.dp.toPx()),
+                                    Size(length, 3.dp.toPx()), CornerRadius(2.dp.toPx()),
+                                )
+                            }
+                        }.padding(horizontal = Dimens.sm, vertical = Dimens.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        tag, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        GlassIconButton(Icons.Outlined.Tune, "标签管理", onManage)
     }
 }

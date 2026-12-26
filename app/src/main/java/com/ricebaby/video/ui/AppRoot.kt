@@ -1,14 +1,25 @@
 package com.ricebaby.video.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,83 +27,135 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.ricebaby.video.ui.components.GlassTabs
+import com.ricebaby.video.ui.components.SeaBackground
 import com.ricebaby.video.ui.detail.DetailScreen
-import com.ricebaby.video.ui.home.HomeScreen
 import com.ricebaby.video.ui.history.HistoryScreen
+import com.ricebaby.video.ui.home.HomeScreen
+import com.ricebaby.video.ui.theme.Dimens
 import com.ricebaby.video.ui.unlock.BrandSplash
 import com.ricebaby.video.ui.unlock.UnlockScreen
 import com.ricebaby.video.ui.unlock.UnlockViewModel
 import com.ricebaby.video.ui.watchlist.WatchlistScreen
 
-data class TopTab(val route: String, val label: String, val icon: ImageVector)
+private data class TopTab(val route: String, val label: String, val icon: ImageVector, val active: ImageVector)
 
-/** 沉浸式页面：播放中不显示底部导航 */
-private val chromelessRoutes = listOf("video")
-
-val topTabs = listOf(
-    TopTab("home", "首页", Icons.Outlined.Home),
-    TopTab("watchlist", "待看", Icons.Outlined.Bookmarks),
-    TopTab("history", "历史", Icons.Outlined.History),
+private val topTabs = listOf(
+    TopTab("home", "首页", Icons.Outlined.Home, Icons.Rounded.Home),
+    TopTab("watchlist", "待看", Icons.Outlined.Bookmarks, Icons.Rounded.Bookmarks),
+    TopTab("history", "历史", Icons.Outlined.History, Icons.Rounded.History),
 )
 
 @Composable
 fun AppRoot(navController: NavHostController = rememberNavController()) {
     val unlockViewModel: UnlockViewModel = hiltViewModel()
     val unlockState by unlockViewModel.uiState.collectAsStateWithLifecycle()
-    when {
-        !unlockState.resolved -> BrandSplash()
-        !unlockState.unlocked -> UnlockScreen(unlockViewModel)
-        else -> AppShell(navController)
+    SeaBackground {
+        when {
+            !unlockState.resolved -> BrandSplash()
+            !unlockState.unlocked -> UnlockScreen(unlockViewModel)
+            else -> AppShell(navController)
+        }
+    }
+}
+
+@Composable
+private fun NavigationDock(active: String?, onNavigate: (String) -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.lg, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassTabs(
+            count = topTabs.size,
+            selectedIndex = topTabs.indexOfFirst { it.route == active },
+            onSelect = { onNavigate(topTabs[it].route) },
+            modifier = Modifier.widthIn(max = 324.dp).fillMaxWidth(),
+            dock = true,
+        ) { index, selected ->
+            val tab = topTabs[index]
+            val label: @Composable () -> Unit = {
+                Icon(if (selected) tab.active else tab.icon, null, Modifier.size(21.dp))
+                Text(
+                    tab.label, style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (LocalDensity.current.fontScale > 1.5f) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { label() }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) { label() }
+            }
+        }
     }
 }
 
 @Composable
 private fun AppShell(navController: NavHostController) {
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    val entry = navController.currentBackStackEntryAsState().value
+    val currentRoute = entry?.destination?.route
+    val parent = navController.previousBackStackEntry?.destination?.route
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val onTab: (NavBackStackEntry?, String) -> Unit = select@{ from, target ->
+        if (!navController.acceptsInputFrom(from)) return@select
+        val source = from?.destination?.route
+        val previous = navController.previousBackStackEntry?.destination?.route
+        when (tabAction(source, previous, target, searching)) {
+            TabAction.Stay -> return@select
+            TabAction.Browse -> searching = false
+            TabAction.Switch -> Unit
+        }
+        if (source == target) return@select
+        // 只有真正切换标签时才丢弃详情，避免保存失效的详情页。系统返回仍然回到来源。
+        if (source?.substringBefore('?') == "detail") navController.popBackStack()
+        navController.navigate(target) {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     // 播放器全屏时要连 Scaffold 的内衬一起去掉，否则状态栏那一侧会露出浅色容器背景
     var playerFullscreen by rememberSaveable { mutableStateOf(false) }
     val immersive = playerFullscreen && currentRoute.orEmpty().startsWith("video")
+    val playing = currentRoute.orEmpty().startsWith("video")
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Scaffold(
+        modifier = (if (immersive) Modifier else Modifier.safeDrawingPadding()).guardNavigationTouches {
+            navController.currentBackStackEntry?.lifecycle?.currentState != Lifecycle.State.RESUMED
+        },
+        containerColor = if (immersive) Color.Black else Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            // 播放器页需要真正全屏，不显示底部导航
-            if (chromelessRoutes.none { currentRoute.orEmpty().startsWith(it) }) {
-                NavigationBar(
-                    tonalElevation = 0.dp,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ) {
-                    topTabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
-            }
+            if (!playing && !keyboardOpen) NavigationDock(activeTab(currentRoute, parent)) { onTab(entry, it) }
         },
     ) { innerPadding ->
+        // 所有页面共用浮栏的实际高度，底部的透明边缘也不会点到背后的海报。
         NavHost(
             navController = navController,
+            modifier = Modifier.padding(innerPadding).clipToBounds(),
             startDestination = "home",
-            modifier = if (immersive) Modifier else Modifier.padding(innerPadding),
             enterTransition = {
                 androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
                     androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(280)) { it / 8 }
@@ -107,9 +170,15 @@ private fun AppShell(navController: NavHostController) {
                     androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(280)) { it / 8 }
             },
         ) {
-            composable("home") { HomeScreen(navController = navController) }
-            composable("watchlist") { WatchlistScreen(navController = navController) }
-            composable("history") { HistoryScreen(navController = navController) }
+            composable("home") {
+                HomeScreen(navController, searching = searching, onSearchChange = { searching = it })
+            }
+            composable("watchlist") { from ->
+                WatchlistScreen(navController, onBrowse = { onTab(from, "home") })
+            }
+            composable("history") { from ->
+                HistoryScreen(navController, onBrowse = { onTab(from, "home") })
+            }
             composable(
                 route = "detail?vid={vid}",
                 arguments = listOf(

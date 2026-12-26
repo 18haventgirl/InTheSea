@@ -2,9 +2,6 @@ package com.ricebaby.video.ui.unlock
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,10 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -25,14 +23,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,13 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -56,7 +53,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ricebaby.video.R
-import com.ricebaby.video.ui.theme.BrandIconBg
+import com.ricebaby.video.ui.components.BrandSymbol
+import com.ricebaby.video.ui.components.GlassButton
+import com.ricebaby.video.ui.components.glass
 import com.ricebaby.video.ui.theme.Dimens
 
 /** 首次进入只问口令；站点地址已随安装包内置。 */
@@ -84,12 +83,12 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
             .fillMaxSize()
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = Dimens.xl)
+            .padding(horizontal = Dimens.screen, vertical = Dimens.xl)
             .graphicsLayer { alpha = appear.value },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        BrandMark(size = 92.dp, corner = 26.dp)
+        BrandMark(size = 86.dp, corner = 27.dp)
         Spacer(Modifier.height(Dimens.lg))
         Text(
             stringResource(R.string.app_name),
@@ -104,8 +103,10 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
         )
         Spacer(Modifier.height(Dimens.xxl))
         Column(
-            modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = shake.value.dp.toPx() },
-            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                .graphicsLayer { translationX = shake.value.dp.toPx() }
+                .glass(RoundedCornerShape(28.dp), raised = true).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(Dimens.sm),
         ) {
             OutlinedTextField(
                 value = uiState.passphrase,
@@ -114,10 +115,11 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
                 label = { Text("访问口令") },
                 singleLine = true,
                 isError = uiState.error != null,
-                shape = RoundedCornerShape(Dimens.cardCorner),
+                shape = RoundedCornerShape(Dimens.lg),
                 visualTransformation =
                     if (uiState.reveal) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Done,
                     keyboardType = if (uiState.reveal) KeyboardType.Text else KeyboardType.Password,
                 ),
                 keyboardActions = KeyboardActions(
@@ -127,7 +129,7 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
                     },
                 ),
                 trailingIcon = {
-                    TextButton(onClick = viewModel::toggleReveal) {
+                    IconButton(onClick = viewModel::toggleReveal) {
                         Icon(
                             imageVector =
                                 if (uiState.reveal) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
@@ -146,33 +148,32 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
                 },
                 modifier = Modifier.padding(start = Dimens.md),
             )
-        }
-        Spacer(Modifier.height(Dimens.lg))
-        Button(
-            onClick = {
-                keyboard?.hide()
-                viewModel.submit()
-            },
-            enabled = uiState.passphrase.isNotBlank() && !uiState.busy,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(Dimens.pillCorner),
-        ) {
-            if (uiState.busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-            } else {
-                Text("进入", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(Dimens.xs))
+            GlassButton(
+                onClick = {
+                    keyboard?.hide()
+                    viewModel.submit()
+                },
+                enabled = uiState.passphrase.isNotBlank() && !uiState.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            ) {
+                if (uiState.busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text("进入", style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
-        Spacer(Modifier.height(Dimens.xxl))
+        Spacer(Modifier.height(Dimens.md))
         TextButton(onClick = { showSelfHosted = true }) {
             Text(
                 "使用自己的站点地址",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
         Spacer(Modifier.height(Dimens.md))
@@ -204,18 +205,22 @@ private fun SelfHostedDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    val shape = RoundedCornerShape(28.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.glass(shape, raised = true),
+        shape = shape,
+        containerColor = Color.Transparent,
         title = { Text("自己的站点") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Dimens.sm)) {
-                TextField(
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.md)) {
+                OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("名称，如：自建站") },
                     singleLine = true,
                 )
-                TextField(
+                OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text("站点地址") },
@@ -240,7 +245,7 @@ fun BrandSplash() {
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(220)) }
     Box(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         BrandMark(size = 84.dp, corner = 24.dp, alpha = appear.value)
@@ -250,21 +255,5 @@ fun BrandSplash() {
 @Composable
 private fun BrandMark(size: Dp, corner: Dp, alpha: Float = 1f) {
     val shape = RoundedCornerShape(corner)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(size)
-            .alpha(alpha)
-            .clip(shape)
-            .background(BrandIconBg)
-            // 米色图标底在暖白页面上几乎没有对比，补一条发丝描边把它托出来
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), shape),
-    ) {
-        Image(
-            painter = painterResource(id = R.mipmap.ic_launcher_foreground),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.matchParentSize(),
-        )
-    }
+    BrandSymbol(Modifier.size(size).alpha(alpha).glass(shape, raised = true))
 }

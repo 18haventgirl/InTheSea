@@ -1,5 +1,8 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <!-- 108 dp 的自适应图层中保留 72 dp 给原图，防止桌面蒙版裁掉 sea 的收笔。 -->
+    <foreground>
+        <inset android:drawable="@mipmap/ic_launcher_foreground" android:inset="16.667%" />
+    </foreground>
     <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

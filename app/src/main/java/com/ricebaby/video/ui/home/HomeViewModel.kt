@@ -274,7 +274,7 @@ class HomeViewModel @Inject constructor(
         fetchJob?.cancel()
         internal.value = internal.value.copy(
             activeTag = "", page = FeedPage(), loading = false, refreshing = false,
-            error = "暂无可见标签，请在管理中添加或恢复标签",
+            error = "暂无可见标签",
         )
     }
 
@@ -297,7 +297,7 @@ class HomeViewModel @Inject constructor(
     ): List<String> = FeedTagRules.merge(serverTags, recommend, hidden, custom, RECOMMEND_LABEL)
 
     private fun tagError(serverTags: List<String>): String =
-        if (serverTags.isEmpty()) "站点标签加载失败，点击重试" else "暂无可见标签，请在管理中添加或恢复标签"
+        if (serverTags.isEmpty()) "站点标签加载失败" else "暂无可见标签"
 
     private suspend fun loadTags(base: String, type: String): List<String>? {
         val scope = "$base|$type"
@@ -346,11 +346,7 @@ class HomeViewModel @Inject constructor(
             page = snapshot.page.replace(decision, target),
             loading = false,
             refreshing = false,
-            error = when {
-                decision.items.isNotEmpty() -> null
-                decision.failed -> "加载失败，点击重试"
-                else -> "这个标签下暂时没有内容"
-            },
+            error = if (decision.items.isEmpty() && decision.failed) "影片加载失败" else null,
             notice = notice,
         )
     }

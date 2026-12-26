@@ -1,29 +1,37 @@
 package com.ricebaby.video.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import com.ricebaby.video.ui.theme.Dimens
+import kotlin.math.roundToInt
 
-/** iOS 风格分段控件：选中块按格宽滑动，首页与待看共用同一套圆角与留白 */
 @Composable
 fun SegmentedToggle(
     options: List<String>,
@@ -31,47 +39,63 @@ fun SegmentedToggle(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(
-        modifier = modifier
-            // 高度必须固定：否则 Column 会把剩余全高传进来，滑块会撑满整屏
-            .height(Dimens.segmentHeight)
-            .clip(RoundedCornerShape(Dimens.segmentCorner))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        val count = options.size.coerceAtLeast(1)
-        // 滑块与文字格必须用同一套几何：都基于内缩后的可用宽度均分
-        val slotWidth = (maxWidth - Dimens.segmentInset * 2) / count
-        val slide by animateFloatAsState(
-            targetValue = selectedIndex.toFloat(),
-            animationSpec = tween(220),
-            label = "segmentSlide",
+    GlassTabs(options.size, selectedIndex, onSelect, modifier) { index, selected ->
+        Text(
+            options[index],
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
         )
-        Box(
-            modifier = Modifier
-                .padding(Dimens.segmentInset)
-                .offset { IntOffset((slotWidth * slide).roundToPx(), 0) }
-                .fillMaxHeight()
-                .width(slotWidth)
-                .clip(RoundedCornerShape(Dimens.segmentItemCorner))
-                .background(MaterialTheme.colorScheme.surface),
-        )
-        Row(modifier = Modifier.padding(Dimens.segmentInset)) {
-            options.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable { onSelect(index) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (selected) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    }
+}
+
+/** 高度跟随内容。滑动只改变绘制坐标，不重排文字或列表。 */
+@Composable
+fun GlassTabs(
+    count: Int,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    dock: Boolean = false,
+    content: @Composable (index: Int, selected: Boolean) -> Unit,
+) {
+    if (count == 0) return
+    val slide = animateFloatAsState(
+        selectedIndex.toFloat(), spring(dampingRatio = .83f, stiffness = 480f), label = "glassTab",
+    )
+    // 文字颜色跟随胶囊中心。图标、字重和无障碍状态始终对应实际选项。
+    val highlighted = remember(slide) { derivedStateOf { slide.value.roundToInt() } }
+    Row(
+        modifier = modifier.glass(raised = dock).selectableGroup().drawWithCache {
+            val inset = 5.dp.toPx()
+            val slot = size.width / count
+            val lens = Size((slot - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f))
+            val selectedLens = glassLens(lens)
+            onDrawBehind {
+                if (selectedIndex in 0 until count) {
+                    val position = if (layoutDirection == LayoutDirection.Ltr) slide.value else count - 1 - slide.value
+                    drawImage(selectedLens, Offset(position * slot + inset, inset))
                 }
+            }
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(count) { index ->
+            val source = remember { MutableInteractionSource() }
+            val selected = selectedIndex == index
+            val ink = if (selectedIndex in 0 until count && highlighted.value == index) {
+                Color.White
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Box(
+                Modifier.weight(1f).defaultMinSize(minHeight = Dimens.touch)
+                    .pressFeedback(source).clip(CircleShape)
+                    .selectable(selected, source, ripple(), role = Role.Tab) { onSelect(index) }
+                    .padding(vertical = Dimens.sm),
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides ink) { content(index, selected) }
             }
         }
     }

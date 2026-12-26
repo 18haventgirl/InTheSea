@@ -1,70 +1,87 @@
 package com.ricebaby.video.ui.search
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.ricebaby.video.ui.common.VideoCard
-import com.ricebaby.video.ui.components.CollapsibleChipRow
-import com.ricebaby.video.ui.components.EmptyState
+import com.ricebaby.video.ui.components.CenteredPanel
+import com.ricebaby.video.ui.components.GlassButton
+import com.ricebaby.video.ui.components.GlassIconButton
+import com.ricebaby.video.ui.components.GlassSheet
+import com.ricebaby.video.ui.components.PosterGrid
 import com.ricebaby.video.ui.components.PosterSkeleton
+import com.ricebaby.video.ui.components.SectionTitle
 import com.ricebaby.video.ui.components.SelectChip
+import com.ricebaby.video.ui.components.StatePanel
+import com.ricebaby.video.ui.components.accentGlass
+import com.ricebaby.video.ui.components.fadeScrollEdges
+import com.ricebaby.video.ui.components.glass
 import com.ricebaby.video.ui.components.rememberShimmerProgress
+import com.ricebaby.video.ui.openDetail
 import com.ricebaby.video.ui.theme.Dimens
 
-/** 准备与检索期间都算「在忙」，别在这一段露出空态 */
-private val busyPhases = setOf(SearchPhase.Preparing, SearchPhase.Streaming)
-
-/** 首页展开的搜索面板：输入、历史、检索进度与流式结果 */
 @Composable
 fun SearchPanel(
     navController: NavHostController,
@@ -72,17 +89,22 @@ fun SearchPanel(
     onBack: () -> Unit,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    // 单一数据源：字段内容即 VM 的 query，进程/页面重建后天然一致
-    val input = uiState.query
-    val keyboard = LocalSoftwareKeyboardController.current
+    val owner = LocalLifecycleOwner.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
-    val busy = uiState.phase in busyPhases
-    val skeleton = if (busy && uiState.results.isEmpty()) rememberShimmerProgress() else null
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val busy = state.phase == SearchPhase.Preparing || state.phase == SearchPhase.Streaming
+    val submit: (String) -> Unit = { value ->
+        if (value.isNotBlank()) {
+            focus.clearFocus()
+            keyboard?.hide()
+            viewModel.submit(value)
+        }
+    }
 
-    LaunchedEffect(uiState.message) {
-        // 无结果时下方已有持久提示。仅部分结果断流时另行告知。
-        if (uiState.results.isNotEmpty()) uiState.message?.let { snackbarHostState.showSnackbar(it) }
+    LaunchedEffect(state.message) {
+        if (state.results.isNotEmpty()) state.message?.let { snackbarHostState.showSnackbar(it) }
     }
     LaunchedEffect(Unit) {
         if (viewModel.isEditing) {
@@ -90,253 +112,261 @@ fun SearchPanel(
             keyboard?.show()
         }
     }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        TextField(
-            value = input,
-            onValueChange = { viewModel.onQueryChange(it) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.screen)
-                .clip(RoundedCornerShape(Dimens.lg))
-                .focusRequester(focusRequester),
-            placeholder = { Text("影片名 / 演员 / 导演") },
-            leadingIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                }
-            },
-            trailingIcon = {
-                if (input.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                viewModel.onQueryChange("")
-                                focusRequester.requestFocus()
-                                keyboard?.show()
-                            },
-                        ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "清空")
-                        }
-                        Box(
-                            modifier = Modifier
-                                .padding(end = Dimens.xs)
-                                .clip(RoundedCornerShape(Dimens.pillCorner))
-                                .background(MaterialTheme.colorScheme.primary)
-                                .clickable {
-                                    keyboard?.hide()
-                                    viewModel.submit(input)
-                                }
-                                .padding(horizontal = Dimens.lg, vertical = Dimens.sm),
-                        ) {
-                            Text("搜索", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
-                        }
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(Dimens.lg),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    keyboard?.hide()
-                    viewModel.submit(input)
-                },
-            ),
+    Column(Modifier.widthIn(max = Dimens.pageMax).fillMaxSize()) {
+        SearchInput(
+            query = state.query,
+            focusRequester = focusRequester,
+            onChange = viewModel::onQueryChange,
+            onBack = { focus.clearFocus(); onBack() },
+            onSubmit = { submit(state.query) },
         )
-
-        VGap(Dimens.lg)
-
-        if (uiState.history.isNotEmpty() && uiState.results.isEmpty() && uiState.phase == SearchPhase.Idle) {
-            SectionLabel("搜索历史", action = "清空" to { viewModel.clearHistory() })
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                modifier = Modifier.padding(horizontal = Dimens.screen),
-            ) {
-                uiState.history.forEach { item ->
-                    SelectChip(label = item, selected = false) {
-                        keyboard?.hide()
-                        viewModel.submit(item)
-                    }
-                }
-            }
+        if (state.phase == SearchPhase.Idle) {
+            SearchHistory(state, onSubmit = submit, onClear = { viewModel.clearHistory() })
+            return@Column
         }
-
-        Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
-            if (busy) {
-                val scanned = uiState.progress
-                SearchProgressBar(
-                    fraction = scanned?.let { (done, total) -> if (total > 0) done.toFloat() / total else null },
-                    caption = when {
-                        uiState.phase == SearchPhase.Preparing -> "正在准备资源…"
-                        scanned != null -> "正在检索 ${scanned.first}/${scanned.second} 个资源"
-                        else -> "正在检索…"
-                    },
-                    onCancel = viewModel::cancel,
-                )
-                VGap(Dimens.md)
-            }
-
-            if (!busy && uiState.typeCounts.isNotEmpty()) {
-                CollapsibleChipRow(
-                    expandLabel = "展开全部筛选",
-                    modifier = Modifier.padding(horizontal = Dimens.screen)
-                        .heightIn(max = 216.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    // 来源不再做胶囊：每张结果卡片自带资源名，重复一排只是占地方
-                    FilterCaption("类型")
-                    uiState.typeCounts.forEach { (name, count) ->
-                        FilterPill(text = "$name $count", selected = name in uiState.selectedTypes) {
-                            viewModel.toggleTypeFilter(name)
+        when {
+            busy -> SearchProgress(state.progress, viewModel::cancel)
+            state.typeCounts.isNotEmpty() -> TypeFilters(state, viewModel::toggleTypeFilter, viewModel::clearFilters)
+        }
+        if (state.results.isEmpty() && !busy) {
+            val failed = state.phase == SearchPhase.Failed
+            CenteredPanel {
+                StatePanel(
+                    icon = if (failed) Icons.Outlined.CloudOff else Icons.Outlined.SearchOff,
+                    title = if (failed) "搜索未完成" else "没有找到相关影片",
+                    description = if (failed) state.message else "试试更短的片名，或搜索演员和导演。",
+                    action = if (failed) "重新搜索" else "修改关键词",
+                    onAction = {
+                        if (failed) submit(state.query) else {
+                            focusRequester.requestFocus()
+                            keyboard?.show()
                         }
-                    }
-                    if (uiState.selectedTypes.isNotEmpty()) {
-                        FilterPill(text = "清除筛选", selected = false, onClick = viewModel::clearFilters)
-                    }
-                }
-                VGap(Dimens.md)
-            }
-        }
-
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(Dimens.gridMin),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.md),
-            verticalArrangement = Arrangement.spacedBy(Dimens.lg),
-            contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.scrollEnd),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (skeleton != null) {
-                items(6, key = { "sk-$it" }, contentType = { "skeleton" }) {
-                    PosterSkeleton(skeleton, modifier = Modifier.animateItem(placementSpec = null))
-                }
-            }
-            // 空态与错误态要留在页面上，不能只靠一闪而过的提示条
-            if (uiState.results.isEmpty() && !busy && uiState.phase != SearchPhase.Idle) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(uiState.message ?: "没有找到相关影片")
-                }
-            }
-            items(uiState.results, key = { it.key }) { scored ->
-                VideoCard(
-                    video = scored.item,
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = tween(150),
-                        placementSpec = if (busy) null else tween(200),
-                        fadeOutSpec = tween(100),
-                    ),
-                    isFavorite = scored.key in uiState.favoriteKeys,
-                    onClick = {
-                        val key = viewModel.handOffToDetail(scored)
-                        navController.navigate("detail?vid=${android.net.Uri.encode(key)}")
                     },
-                    onToggleFavorite = { viewModel.toggleFavorite(scored.item) },
                 )
             }
+            return@Column
+        }
+        val skeleton = if (busy && state.results.isEmpty()) rememberShimmerProgress() else null
+        // 仅在更换关键词或筛选时重置滚动位置。流式排序和从详情返回都保留当前位置。
+        key(state.query, state.selectedTypes) {
+            PosterGrid(loading = skeleton != null) {
+                if (skeleton != null) {
+                    items(36, key = { "sk-$it" }, contentType = { "skeleton" }) {
+                        PosterSkeleton(skeleton, Modifier.animateItem(placementSpec = null))
+                    }
+                }
+                items(state.results, key = { it.key }, contentType = { "result" }) { scored ->
+                    VideoCard(
+                        video = scored.item,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(150), placementSpec = if (busy) null else tween(200), fadeOutSpec = tween(100),
+                        ),
+                        isFavorite = scored.key in state.favoriteKeys,
+                        onClick = {
+                            focus.clearFocus()
+                            navController.openDetail(owner) { viewModel.handOffToDetail(scored) }
+                        },
+                        onToggleFavorite = { viewModel.toggleFavorite(scored.item) },
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun VGap(height: Dp) {
-    Box(Modifier.fillMaxWidth().height(height))
-}
-
-/**
- * 检索期间只说一件事：跑到哪了。
- * fraction 为空表示还数不出总进度（准备阶段、站点没报总数），用不确定态滚动。
- */
-@Composable
-private fun SearchProgressBar(fraction: Float?, caption: String, onCancel: () -> Unit) {
-    val barModifier = Modifier
-        .fillMaxWidth()
-        .height(4.dp)
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
-        verticalArrangement = Arrangement.spacedBy(Dimens.sm),
-    ) {
-        if (fraction == null) {
-            LinearProgressIndicator(
-                modifier = barModifier,
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                gapSize = 0.dp,
-            )
-        } else {
-            val progress by animateFloatAsState(
-                targetValue = fraction.coerceIn(0f, 1f),
-                animationSpec = tween(180),
-                label = "searchProgress",
-            )
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = barModifier,
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                caption,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                "取消",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(Dimens.sm))
-                    .clickable(onClick = onCancel)
-                    .padding(horizontal = Dimens.sm, vertical = 2.dp),
-            )
-        }
-    }
-}
-
-@Composable
-fun SectionLabel(text: String, action: Pair<String, () -> Unit>? = null) {
+private fun SearchInput(
+    query: String,
+    focusRequester: FocusRequester,
+    onChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = Dimens.sm),
+        Modifier.padding(start = Dimens.sm, end = Dimens.screen, top = Dimens.xs, bottom = Dimens.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+    ) {
+        GlassIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "返回", onBack)
+        Row(
+            Modifier.weight(1f).glass().heightIn(min = Dimens.touch).padding(start = Dimens.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = query,
+                onValueChange = onChange,
+                modifier = Modifier.weight(1f).focusRequester(focusRequester)
+                    .semantics { contentDescription = "搜索关键词" },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                singleLine = true,
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                decorationBox = { field ->
+                    Box(
+                        Modifier.heightIn(min = Dimens.touch).padding(vertical = Dimens.sm),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                if (LocalDensity.current.fontScale > 1.55f) "搜索影片" else "搜索影片、演员或导演",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        field()
+                    }
+                },
+            )
+            if (query.isNotEmpty()) {
+                IconButton(onClick = {
+                    onChange("")
+                    focusRequester.requestFocus()
+                    keyboard?.show()
+                }) {
+                    Icon(
+                        Icons.Rounded.Cancel, "清空关键词", Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledIconButton(
+                    onClick = onSubmit, enabled = query.isNotBlank(),
+                    modifier = Modifier.padding(end = Dimens.xs),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color.Transparent, contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        Icons.Outlined.Search, "搜索", Modifier.size(40.dp)
+                            .then(if (query.isNotBlank()) Modifier.accentGlass() else Modifier)
+                            .padding(9.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchHistory(state: SearchUiState, onSubmit: (String) -> Unit, onClear: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.lg),
+    ) {
+        if (state.history.isEmpty()) {
+            if (state.query.isBlank()) {
+                StatePanel(Icons.Outlined.Search, "搜索影片", "输入关键词后，按键盘上的搜索键。")
+            } else {
+                TextButton(onClick = { onSubmit(state.query) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Search, null, Modifier.size(18.dp))
+                    Text(
+                        "搜索「${state.query.trim()}」", Modifier.padding(start = Dimens.sm),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("搜索历史", Modifier.weight(1f))
+                TextButton(onClick = onClear) { Text("清空") }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                state.history.forEach { item ->
+                    SelectChip(item, selected = null) { onSubmit(item) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TypeFilters(state: SearchUiState, onToggle: (String) -> Unit, onClear: () -> Unit) {
+    val scroll = rememberLazyListState()
+    var showAll by rememberSaveable(state.query) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.screen),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        action?.let { (label, onClick) ->
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(Dimens.sm))
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = Dimens.sm, vertical = 2.dp),
+        if (state.selectedTypes.isEmpty()) {
+            SelectChip("全部 ${state.results.size}", selected = true, onClick = onClear)
+        } else {
+            // 即便已勾选的类型滑出视口，也能看见筛选结果数并一键恢复全部。
+            SelectChip(
+                "${state.results.size} 项", selected = null, showClear = true, onClick = onClear,
+                modifier = Modifier.semantics { contentDescription = "清除筛选，显示全部" },
             )
+        }
+        LazyRow(
+            Modifier.weight(1f).fadeScrollEdges(scroll), state = scroll,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+        ) {
+            items(state.typeCounts, key = { it.first }) { (name, count) ->
+                SelectChip("$name $count", name in state.selectedTypes, showCheck = true) { onToggle(name) }
+            }
+        }
+        if (state.typeCounts.size > 1) {
+            GlassIconButton(Icons.Outlined.Tune, "展开全部筛选", onClick = { showAll = true })
+        }
+    }
+    if (showAll) {
+        TypeFilterSheet(state, onToggle, onClear, onDismiss = { showAll = false })
+    }
+}
+
+@Composable
+private fun TypeFilterSheet(
+    state: SearchUiState,
+    onToggle: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.screen)
+                .verticalScroll(rememberScrollState()).padding(bottom = Dimens.lg),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("类型筛选", Modifier.weight(1f))
+                TextButton(onClick = onClear, enabled = state.selectedTypes.isNotEmpty()) { Text("清除筛选") }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                state.typeCounts.forEach { (name, count) ->
+                    SelectChip("$name $count", name in state.selectedTypes, showCheck = true) { onToggle(name) }
+                }
+            }
+            GlassButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth().padding(top = Dimens.lg),
+            ) { Text("查看 ${state.results.size} 项结果") }
         }
     }
 }
 
 @Composable
-fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
-    SelectChip(label = text, selected = selected, onClick = onClick)
-}
-
-/** 筛选行内的分组小标题，与胶囊同高，避免另起一行占空间 */
-@Composable
-private fun FilterCaption(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(end = Dimens.xs),
-    )
+private fun SearchProgress(scanned: Pair<Int, Int>?, onCancel: () -> Unit) {
+    val fraction = scanned?.let { (done, total) -> if (total > 0) done.toFloat() / total else null }
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+            Text(
+                if (scanned == null) "正在准备资源…" else "正在检索  ${scanned.first} / ${scanned.second}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val track = Modifier.fillMaxWidth().height(3.dp)
+            if (fraction == null) {
+                LinearProgressIndicator(modifier = track, gapSize = 0.dp)
+            } else {
+                val progress = animateFloatAsState(fraction.coerceIn(0f, 1f), tween(200), label = "searchProgress")
+                LinearProgressIndicator(
+                    progress = { progress.value }, modifier = track, gapSize = 0.dp, drawStopIndicator = {},
+                )
+            }
+        }
+        TextButton(onClick = onCancel) { Text("取消") }
+    }
 }

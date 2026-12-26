@@ -11,7 +11,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,26 +22,29 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.GestureCancellationException
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +65,7 @@ import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -86,7 +89,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,6 +100,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,6 +115,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -119,8 +123,15 @@ import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.navigation.NavHostController
+import com.ricebaby.video.ui.acceptsInputFrom
+import com.ricebaby.video.ui.components.AppCard
 import com.ricebaby.video.ui.components.EpisodeChipRow
+import com.ricebaby.video.ui.components.ExpandableText
+import com.ricebaby.video.ui.components.SectionTitle
+import com.ricebaby.video.ui.components.mediaGlass
+import com.ricebaby.video.ui.components.pressFeedback
 import com.ricebaby.video.ui.theme.Dimens
+import com.ricebaby.video.ui.theme.PosterGold
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -139,6 +150,7 @@ fun VideoPlayerScreen(
     onFullscreenChange: (Boolean) -> Unit = {},
     viewModel: VideoPlayerViewModel = hiltViewModel(),
 ) {
+    val owner = LocalLifecycleOwner.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context.findActivity()
@@ -283,6 +295,9 @@ fun VideoPlayerScreen(
     }
 
     val hasNextLine = state.activeLine < state.lines.lastIndex
+    val failure = state.error ?: playbackError?.let {
+        if (hasNextLine) "${it.label}，正在尝试下一条线路…" else "${it.label}，已无后续线路"
+    }
     LaunchedEffect(playbackError, state.playbackToken, state.loading) {
         if (playbackError == null || state.loading) return@LaunchedEffect
         val position = player.currentPosition
@@ -309,7 +324,7 @@ fun VideoPlayerScreen(
 
     // 全屏方向、刘海与系统栏：必须在退出全屏**和**离开播放页时还原，否则从全屏直接返回
     // 会把 Activity 永久留在横屏，上层页面全部跟着横过来
-    LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }
+    LaunchedEffect(fullscreen, inPip) { onFullscreenChange(fullscreen || inPip) }
     DisposableEffect(fullscreen) {
         val window = activity?.window
         val previousWindowBg = window?.decorView?.background
@@ -362,13 +377,9 @@ fun VideoPlayerScreen(
         if (entered) fullscreen = false else toast = "暂时无法开启小窗，请检查系统设置"
     }
 
-    val fullscreenModifier = if (fullscreen || inPip) {
-        Modifier.fillMaxSize()
-    } else {
-        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-    }.background(Color.Black)
-
-    Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    // 竖屏时进度条在画面中线下方，为暂停键和手势反馈保留独立区域。
+    val feedbackOffset = if (fullscreen || inPip) 0.dp else (-18).dp
+    PlayerLayout(immersive = fullscreen || inPip) { fullscreenModifier ->
         Box(modifier = fullscreenModifier.pointerInput(Unit) {
             val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
             detectTapGestures(
@@ -531,16 +542,15 @@ fun VideoPlayerScreen(
             // 中央播放/暂停大按钮
             androidx.compose.animation.AnimatedVisibility(
                 visible = !isPlaying && !buffering && !state.loading && controlsVisible && !inPip &&
-                    state.streamUrl != null && playbackError == null && hudKind == 0,
-                modifier = Modifier.align(Alignment.Center),
+                    state.streamUrl != null && failure == null && hudKind == 0 && toast == null,
+                modifier = Modifier.align(Alignment.Center).offset(y = feedbackOffset),
                 enter = fadeIn(tween(150)) + scaleIn(tween(180), initialScale = 0.86f),
                 exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.94f),
             ) {
                 IconButton(
                     onClick = ::togglePlayback,
-                    modifier = Modifier.size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(if (fullscreen) 56.dp else Dimens.touch)
+                        .mediaGlass(CircleShape),
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = "播放", tint = Color.White, modifier = Modifier.size(30.dp))
                 }
@@ -548,8 +558,8 @@ fun VideoPlayerScreen(
 
             // 手势反馈浮层：进行中常驻，抬手后短暂停留再消失
             AnimatedContent(
-                targetState = if (inPip) 0 else hudKind,
-                modifier = Modifier.align(Alignment.Center),
+                targetState = if (inPip || failure != null) 0 else hudKind,
+                modifier = Modifier.align(Alignment.Center).offset(y = feedbackOffset),
                 transitionSpec = {
                     ((fadeIn(tween(100)) + scaleIn(tween(130), initialScale = 0.94f))
                         .togetherWith(fadeOut(tween(100)))).using(null)
@@ -561,9 +571,8 @@ fun VideoPlayerScreen(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(Dimens.md))
-                        .background(Color.Black.copy(alpha = 0.66f))
-                        .padding(horizontal = Dimens.xl, vertical = Dimens.md),
+                        .mediaGlass(RoundedCornerShape(20.dp))
+                        .padding(horizontal = Dimens.lg, vertical = if (fullscreen) Dimens.md else 6.dp),
                 ) {
                     val (icon, label, ratio) = when (kind) {
                         1 -> Triple(
@@ -615,14 +624,14 @@ fun VideoPlayerScreen(
 
             // 顶部栏：外层 Scaffold 已避让状态栏，这里再加 systemBarsPadding 会把整行压到画面中间
             androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible && !inPip,
+                visible = (controlsVisible || failure != null) && !inPip,
                 modifier = Modifier.align(Alignment.TopStart),
                 enter = fadeIn(tween(160)) + slideInVertically(tween(190)) { -it / 4 },
                 exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { -it / 4 },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
+                        .background(Brush.verticalGradient(0f to Color(0xD6061532), .68f to Color(0x99061532), 1f to Color.Transparent))
                         .then(if (fullscreen) Modifier.cutoutSafePadding() else Modifier)
                         .padding(start = Dimens.sm, end = Dimens.sm, top = Dimens.xs, bottom = Dimens.sm),
                     verticalAlignment = Alignment.CenterVertically,
@@ -632,7 +641,7 @@ fun VideoPlayerScreen(
                             if (fullscreen) {
                                 // 全屏时左上角与返回键都表示"回到竖屏继续播放"，再按一次才离开播放页
                                 fullscreen = false
-                            } else {
+                            } else if (navController.acceptsInputFrom(owner)) {
                                 navController.popBackStack()
                             }
                         },
@@ -657,7 +666,7 @@ fun VideoPlayerScreen(
                         onClick = viewModel::toggleFavorite,
                         contentDescription = if (state.isFavorite) "取消收藏" else "收藏",
                         icon = if (state.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                        tint = if (state.isFavorite) MaterialTheme.colorScheme.tertiary else Color.White,
+                        tint = if (state.isFavorite) PosterGold else Color.White,
                     )
                     ControlButton(
                         onClick = { enterPip() },
@@ -669,14 +678,14 @@ fun VideoPlayerScreen(
 
             // 底部控制条：同样不再叠加 systemBarsPadding，控制层贴着画面底边
             androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible && !inPip,
+                visible = controlsVisible && !inPip && failure == null,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = fadeIn(tween(160)) + slideInVertically(tween(190)) { it / 5 },
                 exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 5 },
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                        .background(Brush.verticalGradient(0f to Color.Transparent, .26f to Color(0xA0061532), 1f to Color(0xC9061532)))
                         .then(if (fullscreen) Modifier.cutoutSafePadding() else Modifier)
                         .padding(horizontal = Dimens.sm, vertical = Dimens.xs),
                 ) {
@@ -749,23 +758,27 @@ fun VideoPlayerScreen(
                                 Text(
                                     "${speed}x",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp),
+                                    color = Color.White,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                        .mediaGlass().padding(horizontal = Dimens.xs),
                                 )
                             }
+                            val menuShape = RoundedCornerShape(20.dp)
                             DropdownMenu(
                                 expanded = speedMenuOpen,
                                 onDismissRequest = { speedMenuOpen = false },
-                                containerColor = MaterialTheme.colorScheme.inverseSurface,
+                                modifier = Modifier.mediaGlass(menuShape),
+                                shape = menuShape,
+                                containerColor = Color(0xFF081833),
                             ) {
                                 SPEEDS.forEach { s ->
+                                    val active = s == speed
+                                    val ink = if (active) Color(0xFF91EDFF) else Color.White
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                "${s}x",
-                                                color = if (s == speed) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.inverseOnSurface,
-                                            )
+                                        modifier = Modifier.semantics { selected = active },
+                                        text = { Text("${s}x", color = ink) },
+                                        trailingIcon = {
+                                            if (active) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = ink)
                                         },
                                         onClick = {
                                             speed = s
@@ -785,21 +798,18 @@ fun VideoPlayerScreen(
                 }
             }
 
-            if (state.loading || (buffering && playbackError == null)) {
+            if ((state.loading || buffering) && failure == null && toast == null && hudKind == 0) {
                 CircularProgressIndicator(
                     color = Color.White,
-                    modifier = Modifier.align(Alignment.Center).size(30.dp),
+                    modifier = Modifier.align(Alignment.Center).offset(y = feedbackOffset).size(30.dp),
                     strokeWidth = 2.5.dp,
                 )
-            }
-            val failure = state.error ?: playbackError?.let {
-                if (hasNextLine) "${it.label}，正在尝试下一条线路…" else "${it.label}，已无后续线路"
             }
             if (failure != null && !inPip) {
                 Column(
                     modifier = Modifier.align(Alignment.Center)
-                        .clip(RoundedCornerShape(Dimens.md))
-                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(start = Dimens.lg, end = Dimens.lg, top = 52.dp, bottom = Dimens.sm)
+                        .mediaGlass(RoundedCornerShape(20.dp)).verticalScroll(rememberScrollState())
                         .padding(horizontal = Dimens.lg, vertical = Dimens.sm),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -809,104 +819,83 @@ fun VideoPlayerScreen(
                     }
                 }
             }
-            toast?.let {
+            toast?.takeIf { failure == null && !inPip && hudKind == 0 }?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = Dimens.xl)
-                        .clip(RoundedCornerShape(Dimens.pillCorner))
-                        .background(Color.Black.copy(alpha = 0.6f))
+                    modifier = Modifier.align(Alignment.Center).offset(y = feedbackOffset)
+                        .mediaGlass(CircleShape)
                         .padding(horizontal = Dimens.lg, vertical = Dimens.sm),
                 )
             }
         }
 
-        // 竖屏信息区：播放中不给用户切线路的机会（失败时自动顺延），只给详情与选集
+        // 竖屏信息独立滚动，选集仍使用播放器的原始下标。
         if (!fullscreen && !inPip) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(MaterialTheme.colorScheme.background)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = Dimens.md, bottom = Dimens.xl),
-                verticalArrangement = Arrangement.spacedBy(Dimens.md),
-            ) {
-                val meta = listOf(state.year, state.area, state.typeName).filter { it.isNotBlank() }.joinToString(" · ")
-                if (meta.isNotBlank() || state.director.isNotBlank() || state.blurb.isNotBlank()) {
-                    Text(
-                        "影片详情",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = Dimens.screen),
-                    )
-                    Column(
-                        modifier = Modifier.padding(horizontal = Dimens.screen),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    ) {
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (state.director.isNotBlank()) {
-                            Text(
-                                "导演：${state.director}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (state.actor.isNotBlank()) {
-                            Text(
-                                "主演：${state.actor}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (state.blurb.isNotBlank()) {
-                            var blurbExpanded by remember { mutableStateOf(false) }
-                            Text(
-                                state.blurb,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.animateContentSize(tween(200)),
-                                maxLines = if (blurbExpanded) Int.MAX_VALUE else 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (state.blurb.length > 90) {
-                                Text(
-                                    if (blurbExpanded) "收起" else "展开全部",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(Dimens.sm))
-                                        .clickable { blurbExpanded = !blurbExpanded }
-                                        .padding(horizontal = Dimens.sm, vertical = 2.dp),
-                                )
-                            }
-                        }
+            PlayerInfo(state, onSelect = viewModel::selectEpisode, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** 非全屏的宽窗口为选集保留空间，PlayerView 自行保持视频宽高比。 */
+@Composable
+private fun PlayerLayout(immersive: Boolean, content: @Composable ColumnScope.(Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val video = if (immersive) Modifier.fillMaxSize() else {
+            val height = (maxWidth * 9f / 16f).coerceIn(200.dp, (maxHeight * .65f).coerceAtLeast(200.dp))
+            Modifier.fillMaxWidth().height(height.coerceAtMost(maxHeight))
+        }
+        Column(Modifier.fillMaxSize()) { content(video.background(Color.Black)) }
+    }
+}
+
+@Composable
+private fun PlayerInfo(state: PlaybackState, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = Dimens.textMax).fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Dimens.screen, vertical = Dimens.lg),
+            verticalArrangement = Arrangement.spacedBy(Dimens.lg),
+        ) {
+            if (state.title.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    Text(state.title, style = MaterialTheme.typography.titleLarge)
+                    val meta = listOf(state.year, state.area, state.typeName, state.lines.getOrNull(state.activeLine)?.name.orEmpty())
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (state.episodes.isNotEmpty()) {
-                    Text(
-                        "选集",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = Dimens.screen),
-                    )
+            }
+            if (state.episodes.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    SectionTitle("选集", note = state.episodes.getOrNull(state.selectedEpisode)?.name)
                     EpisodeChipRow(
                         episodes = remember(state.episodes) { state.episodes.map { it.name } },
                         selected = state.selectedEpisode,
-                        onSelect = { viewModel.selectEpisode(it) },
-                        modifier = Modifier.padding(horizontal = Dimens.screen),
+                        onSelect = onSelect,
                     )
+                }
+            }
+            val credits = listOfNotNull(
+                state.director.takeIf { it.isNotBlank() }?.let { "导演  $it" },
+                state.actor.takeIf { it.isNotBlank() }?.let { "主演  $it" },
+            )
+            if (state.blurb.isNotBlank() || credits.isNotEmpty()) {
+                AppCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(Dimens.lg), verticalArrangement = Arrangement.spacedBy(Dimens.sm)) {
+                        SectionTitle("影片详情")
+                        if (state.blurb.isNotBlank()) ExpandableText(state.blurb, 3)
+                        if (credits.isNotEmpty()) ExpandableText(credits.joinToString("\n"), 3, secondary = true)
+                    }
                 }
             }
         }
     }
 }
 
-/** 控制层统一规格：40dp 触摸区 + 20dp 图标，避免每个按钮各写一遍尺寸 */
 @Composable
 private fun ControlButton(
     onClick: () -> Unit,
@@ -914,8 +903,9 @@ private fun ControlButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color = Color.White,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(20.dp))
+    val source = remember { MutableInteractionSource() }
+    IconButton(onClick, Modifier.size(Dimens.touch).pressFeedback(source), interactionSource = source) {
+        Icon(icon, contentDescription, Modifier.size(36.dp).mediaGlass(CircleShape).padding(7.dp), tint)
     }
 }
 
@@ -966,9 +956,12 @@ private fun SeekBar(
     val trackHeight by animateDpAsState(if (expanded) 8.dp else 5.dp, tween(130), label = "trackHeight")
     val thumbRadius by animateDpAsState(if (expanded) 11.dp else 8.dp, tween(130), label = "thumbRadius")
     // 始终预留展开后的半径。仅在绘制阶段改变大小，拖动中轨道和触摸坐标不跳动。
+    val progressBrush = remember {
+        Brush.horizontalGradient(listOf(Color(0xFF5F8DFF), Color(0xFF46ECFF)))
+    }
     val inset = 11.dp
     Canvas(
-        modifier = modifier.height(36.dp)
+        modifier = modifier.height(42.dp)
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
                 setProgress { commit(it.coerceIn(0f, 1f)); true }
@@ -999,7 +992,7 @@ private fun SeekBar(
         val end = Offset(size.width - margin, center.y)
         val thumb = Offset(x, center.y)
         drawLine(Color.White.copy(alpha = 0.30f), start, end, trackHeight.toPx(), StrokeCap.Round)
-        drawLine(Color.White, start, thumb, trackHeight.toPx(), StrokeCap.Round)
+        drawLine(progressBrush, start, thumb, trackHeight.toPx(), StrokeCap.Round)
         drawCircle(Color.Black.copy(alpha = 0.16f), thumbRadius.toPx() + 1.dp.toPx(), thumb)
         drawCircle(Color.White, thumbRadius.toPx(), thumb)
     }

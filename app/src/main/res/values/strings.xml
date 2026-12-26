@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">海里影视</string>
+    <string name="home_wordmark" translatable="false">inthesea</string>
 </resources>

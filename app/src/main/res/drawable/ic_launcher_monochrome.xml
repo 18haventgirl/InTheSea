@@ -1,9 +1,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M42,34 L42,74 L76,54 Z" />
+    android:viewportWidth="1881"
+    android:viewportHeight="1881">
+    <!-- 系统主题图标只使用笔画的透明度，两个字腔需要保留。 -->
+    <group android:translateX="313.5" android:translateY="313.5">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M221,649 C151,689 160,787 242,758 C340,725 256,614 256,555 C255,448 446,421 441,507 C440,537 417,552 395,548 C445,486 379,451 345,509 C302,577 435,675 323,771 C261,826 111,813 116,733 C118,693 158,650 221,649 Z M277,750 C342,702 387,657 452,613 L457,631 C398,665 354,736 285,772 Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M470,661 C430,819 596,752 733,545 L745,566 C668,688 590,814 481,798 C365,781 390,635 503,529 C607,431 746,428 706,542 C680,614 568,667 470,661 Z M489,648 C576,643 662,576 665,512 C669,439 539,537 489,648 Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M984,494 C1008,462 1046,460 1062,474 C1015,554 904,740 988,739 C1034,739 1114,624 1177,645 C1101,673 1053,795 957,796 C883,796 858,741 883,684 C824,756 781,798 736,798 C631,798 660,664 739,563 C810,474 944,427 984,494 Z M947,538 C984,426 823,524 765,653 C701,793 813,749 893,615 C918,575 933,554 947,538 Z" />
+    </group>
 </vector>
