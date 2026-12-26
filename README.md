@@ -5,7 +5,7 @@
 ## 功能
 
 **观影**
-- 多源聚合搜索，结果流式返回，可按线路与类型筛选
+- 多源聚合搜索，结果流式返回，按相关性和线路延迟排序，可按类型筛选
 - 首页标签流推荐，电影 / 剧集分区，标签可隐藏也可自行添加
 - 详情页切换线路；播放页只给影片详情与选集，线路失败或卡顿自动顺延
 - 首页支持下拉刷新，标签与内容重新拉取
@@ -49,8 +49,10 @@
 要求 Android Studio 2026.1.3+、JDK 21+、Android SDK 37。
 
 ```bash
-JAVA_HOME=<JDK 路径> ./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
+
+将 `JAVA_HOME` 指向 JDK，`ANDROID_HOME` 指向 Android SDK，或在 `local.properties` 中设置 `sdk.dir`。Windows 使用 `gradlew.bat`。首次运行会下载并校验 Gradle，网络代理按需配置在用户目录的 `.gradle/gradle.properties`。
 
 `main` 为稳定分支，`dev` 为集成分支，功能以 `feature/<里程碑>` 开发后合入并打 tag。仓库只存源码，签名密钥与构建产物不入库。
 
