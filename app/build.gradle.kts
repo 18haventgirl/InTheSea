@@ -17,7 +17,7 @@ val signingProps = Properties().apply {
 
 // 内置入口口令的 SHA-256（小写十六进制），只存摘要不存原文。
 // 换口令：先算 `printf '%s' '新口令' | sha256sum`，把结果填到这里重新打包。
-val unlockDigest = "c7f0c543779e344b0da5c4ffb5850ca1abc1baf49a1abf7a4e79348ed82b99c0"
+val unlockDigest = "068db5511a8c44d9203b2c493e1d2c186b00f0a99b24e01f159a1949231ab634"
 
 android {
     namespace = "com.ricebaby.video"
@@ -27,8 +27,8 @@ android {
         applicationId = "com.ricebaby.inthesea"
         minSdk = 26
         targetSdk = 37
-        versionCode = 34
-        versionName = "0.27.0-M27"
+        versionCode = 36
+        versionName = "0.28.0-M28"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 站点地址内置在安装包里，新用户不必再手输；口令只存摘要，原文不进仓库。

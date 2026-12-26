@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Rational
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -120,6 +121,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.video.MediaCodecVideoDecoderException
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.navigation.NavHostController
@@ -138,10 +140,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class PlaybackFailure(val label: String) {
-    Stream("播放失败"), Stall("线路卡顿"),
+    Stream("播放失败"), Stall("线路卡顿"), Decoder("本机解码失败"),
 }
 
 private val SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+// 只在当前播放页持有 View，退出时先撤掉独立画面，再允许详情页绘制。
+private class PlayerOutput {
+    var view: PlayerView? = null
+
+    fun detach(target: PlayerView? = view) {
+        if (target == null) return
+        target.keepScreenOn = false
+        target.visibility = View.INVISIBLE
+        target.player = null
+        if (view === target) view = null
+    }
+}
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -165,6 +180,7 @@ fun VideoPlayerScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<PlaybackFailure?>(null) }
+    var decoderRetry by remember { mutableStateOf<PlaybackException?>(null) }
     var seeking by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
 
@@ -185,6 +201,7 @@ fun VideoPlayerScreen(
     val pressScope = rememberCoroutineScope()
 
     val player = remember { viewModel.createPlayer() }
+    val output = remember(player) { PlayerOutput() }
 
     fun captureProgress() {
         val token = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
@@ -200,7 +217,16 @@ fun VideoPlayerScreen(
     DisposableEffect(player) {
         val originalBrightness = activity?.window?.attributes?.screenBrightness
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            private var started: String? = null
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                val mediaId = player.currentMediaItem?.mediaId
+                if (playing && mediaId != null && started != mediaId && player.duration > 0) {
+                    started = mediaId
+                    captureProgress()
+                }
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED) {
@@ -212,7 +238,21 @@ fun VideoPlayerScreen(
                 if (!playWhenReady) captureProgress()
             }
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = PlaybackFailure.Stream
+                val current = viewModel.state.value
+                if (current.streamUrl == null || player.currentMediaItem?.mediaId != current.playbackToken.toString()) return
+                val codec = (error.cause as? MediaCodecVideoDecoderException)?.codecInfo
+                if (codec != null && viewModel.decoders.retryWithout(codec.mimeType, codec.name, codec.secure)) {
+                    playbackError = null
+                    decoderRetry = error
+                    return
+                }
+                playbackError = when (error.errorCode) {
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> PlaybackFailure.Decoder
+                    else -> PlaybackFailure.Stream
+                }
                 controlsVisible = true
             }
         }
@@ -220,6 +260,7 @@ fun VideoPlayerScreen(
         onDispose {
             captureProgress()
             player.removeListener(listener)
+            output.detach()
             activity?.window?.let { window ->
                 window.attributes = window.attributes.apply {
                     screenBrightness = originalBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -294,6 +335,18 @@ fun VideoPlayerScreen(
         }
     }
 
+    // 等待 Media3 完成错误回调并进入空闲状态。沿用原媒体、进度、倍速和暂停状态。
+    LaunchedEffect(decoderRetry) {
+        val error = decoderRetry ?: return@LaunchedEffect
+        decoderRetry = null
+        if (player.playerError === error && state.streamUrl != null &&
+            player.currentMediaItem?.mediaId == state.playbackToken.toString()
+        ) {
+            toast = "正在切换兼容解码"
+            player.prepare()
+        }
+    }
+
     val hasNextLine = state.activeLine < state.lines.lastIndex
     val failure = state.error ?: playbackError?.let {
         if (hasNextLine) "${it.label}，正在尝试下一条线路…" else "${it.label}，已无后续线路"
@@ -353,8 +406,16 @@ fun VideoPlayerScreen(
         }
     }
 
-    // 全屏时系统返回先回到竖屏继续播放，不直接退出播放页
-    BackHandler(enabled = fullscreen) { fullscreen = false }
+    fun goBack() {
+        if (fullscreen) {
+            fullscreen = false
+        } else if (navController.acceptsInputFrom(owner)) {
+            navController.popBackStack()
+        }
+    }
+
+    // 系统返回、手势和左上角共用出口。退出全屏不释放画面，离开页面才释放。
+    BackHandler(onBack = ::goBack)
 
     // 系统用画面在窗口中的位置做小窗过渡，避免把下方详情和选集一起缩进去。
     val videoBounds = remember { Rect() }
@@ -523,13 +584,11 @@ fun VideoPlayerScreen(
                     }
                 },
                 update = {
+                    output.view = it
                     it.player = player
                     it.keepScreenOn = isPlaying || (buffering && player.playWhenReady)
                 },
-                onRelease = {
-                    it.keepScreenOn = false
-                    it.player = null
-                },
+                onRelease = output::detach,
                 modifier = Modifier.fillMaxSize().onGloballyPositioned {
                     val bounds = it.boundsInWindow()
                     videoBounds.set(
@@ -637,14 +696,7 @@ fun VideoPlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ControlButton(
-                        onClick = {
-                            if (fullscreen) {
-                                // 全屏时左上角与返回键都表示"回到竖屏继续播放"，再按一次才离开播放页
-                                fullscreen = false
-                            } else if (navController.acceptsInputFrom(owner)) {
-                                navController.popBackStack()
-                            }
-                        },
+                        onClick = ::goBack,
                         contentDescription = if (fullscreen) "退出全屏" else "返回",
                         icon = if (fullscreen) Icons.Outlined.FullscreenExit
                         else Icons.AutoMirrored.Outlined.ArrowBack,

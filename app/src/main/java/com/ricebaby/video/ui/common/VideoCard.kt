@@ -20,6 +20,7 @@ fun VideoCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    lineBadge: String? = null,
 ) {
     val sourceColor = MaterialTheme.colorScheme.primary
     val separateFields = LocalDensity.current.fontScale > 1.5f
@@ -27,6 +28,7 @@ fun VideoCard(
         title = video.name,
         imageUrl = video.pic,
         modifier = modifier,
+        lineBadge = lineBadge,
         bottomBadge = video.remarks?.trim()?.takeIf { it.isNotEmpty() && it != video.typeName?.trim() },
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,

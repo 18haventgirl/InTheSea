@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -40,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -47,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -65,6 +68,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.ricebaby.video.search.LineCheck
 import com.ricebaby.video.ui.common.VideoCard
 import com.ricebaby.video.ui.components.CenteredPanel
 import com.ricebaby.video.ui.components.GlassButton
@@ -133,11 +137,19 @@ fun SearchPanel(
             CenteredPanel {
                 StatePanel(
                     icon = if (failed) Icons.Outlined.CloudOff else Icons.Outlined.SearchOff,
-                    title = if (failed) "搜索未完成" else "没有找到相关影片",
-                    description = if (failed) state.message else "试试更短的片名，或搜索演员和导演。",
-                    action = if (failed) "重新搜索" else "修改关键词",
+                    title = when {
+                        failed -> "搜索未完成"
+                        state.hidden > 0 -> "暂时没有可用线路"
+                        else -> "没有找到相关影片"
+                    },
+                    description = when {
+                        failed -> state.message
+                        state.hidden > 0 -> "已隐藏无法打开的播放入口，请稍后重试。"
+                        else -> "试试更短的片名，或搜索演员和导演。"
+                    },
+                    action = if (failed || state.hidden > 0) "重新搜索" else "修改关键词",
                     onAction = {
-                        if (failed) submit(state.query) else {
+                        if (failed || state.hidden > 0) submit(state.query) else {
                             focusRequester.requestFocus()
                             keyboard?.show()
                         }
@@ -149,7 +161,24 @@ fun SearchPanel(
         val skeleton = if (busy && state.results.isEmpty()) rememberShimmerProgress() else null
         // 仅在更换关键词或筛选时重置滚动位置。流式排序和从详情返回都保留当前位置。
         key(state.query, state.selectedTypes) {
-            PosterGrid(loading = skeleton != null) {
+            val grid = rememberLazyGridState()
+            LaunchedEffect(grid) {
+                var newFilter = state.selectedTypes.isNotEmpty()
+                snapshotFlow {
+                    grid.layoutInfo.visibleItemsInfo.mapNotNull { (it.key as? String)?.takeIf { key -> ':' in key } }.toSet()
+                }.collect { keys ->
+                    viewModel.visibleResults(keys, grid.isScrollInProgress || newFilter)
+                    if (keys.isNotEmpty()) newFilter = false
+                }
+            }
+            // 已在顶部时展示新的第一项。滑动、筛选和从详情回到列表时保留用户的位置。
+            DisposableEffect(grid, state.results.firstOrNull()?.key) {
+                if (!grid.isScrollInProgress && grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0) {
+                    grid.requestScrollToItem(0)
+                }
+                onDispose { }
+            }
+            PosterGrid(state = grid, loading = skeleton != null) {
                 if (skeleton != null) {
                     items(36, key = { "sk-$it" }, contentType = { "skeleton" }) {
                         PosterSkeleton(skeleton, Modifier.animateItem(placementSpec = null))
@@ -158,6 +187,11 @@ fun SearchPanel(
                 items(state.results, key = { it.key }, contentType = { "result" }) { scored ->
                     VideoCard(
                         video = scored.item,
+                        lineBadge = when (val check = scored.check) {
+                            is LineCheck.Ready -> latencyText(check.millis)
+                            LineCheck.Uncertain -> "待确认"
+                            else -> if (scored.key in state.checking) "测速中" else null
+                        },
                         modifier = Modifier.animateItem(
                             fadeInSpec = tween(150), placementSpec = if (busy) null else tween(200), fadeOutSpec = tween(100),
                         ),
@@ -173,6 +207,9 @@ fun SearchPanel(
         }
     }
 }
+
+private fun latencyText(ms: Long): String =
+    if (ms < 1000) "${ms}ms" else "${ms / 1000}.${ms % 1000 / 100}s"
 
 @Composable
 private fun SearchInput(

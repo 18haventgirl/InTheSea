@@ -76,6 +76,9 @@ interface HistoryDao {
     @Query("SELECT * FROM history WHERE source = :source AND vodId = :vodId")
     suspend fun find(source: String, vodId: String): HistoryEntity?
 
+    @Query("SELECT * FROM history WHERE source = :source AND vodId = :vodId")
+    fun observeRecord(source: String, vodId: String): Flow<HistoryEntity?>
+
     @Query("SELECT typeName FROM history WHERE typeName IS NOT NULL AND typeName != '' ORDER BY updatedAt DESC")
     fun observeTypes(): Flow<List<String>>
 

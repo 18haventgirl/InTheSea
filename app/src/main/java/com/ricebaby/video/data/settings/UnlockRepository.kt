@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.ricebaby.video.BuildConfig
 import com.ricebaby.video.R
@@ -15,13 +16,23 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private val Context.unlockDataStore: DataStore<Preferences> by preferencesDataStore(name = "ricebaby_unlock")
 
-// 两份 DataStore 可能因进程中断而不同步。缺少有效站点时保留两个配置入口。
-internal fun accessState(grants: Flow<Boolean>, settings: Flow<AppSettings>): Flow<Boolean> =
-    combine(grants, settings) { granted, current -> granted && current.activeInstance != null }
-        .distinctUntilChanged()
+internal data class AccessGrant(val granted: Boolean, val revision: String? = null)
+
+internal fun isBuiltInSite(url: String): Boolean {
+    val host = url.toHttpUrlOrNull()?.host?.trimEnd('.') ?: return false
+    return host == BuildConfig.DEFAULT_BASE_URL.toHttpUrlOrNull()?.host
+}
+
+// 内置站点的授权随口令更新失效。自建站点不依赖内置口令，沿用已有授权。
+internal fun accessState(grants: Flow<AccessGrant>, settings: Flow<AppSettings>): Flow<Boolean> =
+    combine(grants, settings) { grant, current ->
+        val site = current.activeInstance ?: return@combine false
+        grant.granted && (!isBuiltInSite(site.baseUrl) || grant.revision == BuildConfig.UNLOCK_SHA256)
+    }.distinctUntilChanged()
 
 /** 入口口令只需要验证一次，之后记住解锁状态。 */
 @Singleton
@@ -30,7 +41,7 @@ class UnlockRepository @Inject constructor(
     private val settingsRepository: SettingsRepository,
 ) {
     val unlocked = accessState(
-        context.unlockDataStore.data.map { it[KEY_UNLOCKED] == true },
+        context.unlockDataStore.data.map { AccessGrant(it[KEY_UNLOCKED] == true, it[KEY_REVISION]) },
         settingsRepository.state,
     )
 
@@ -41,16 +52,20 @@ class UnlockRepository @Inject constructor(
             name = context.getString(R.string.site_name),
             baseUrlRaw = BuildConfig.DEFAULT_BASE_URL,
         )
-        grant()
+        context.unlockDataStore.edit {
+            it[KEY_UNLOCKED] = true
+            it[KEY_REVISION] = BuildConfig.UNLOCK_SHA256
+        }
         return true
     }
 
     /** 自带站点地址的进阶用法不需要口令，直接把解锁状态打开。 */
-    suspend fun grant() {
+    suspend fun grantSelfHosted() {
         context.unlockDataStore.edit { prefs -> prefs[KEY_UNLOCKED] = true }
     }
 
     companion object {
         private val KEY_UNLOCKED = booleanPreferencesKey("unlocked")
+        private val KEY_REVISION = stringPreferencesKey("passphrase_revision")
     }
 }

@@ -11,8 +11,9 @@ import com.ricebaby.video.data.db.VideoSourceEntity
 import com.ricebaby.video.data.settings.SettingsRepository
 import com.ricebaby.video.data.sources.BootstrapState
 import com.ricebaby.video.data.sources.SourceBootstrap
+import com.ricebaby.video.search.PlaybackProbe
 import com.ricebaby.video.search.ScoredVideo
-import com.ricebaby.video.search.SearchIndex
+import com.ricebaby.video.search.SearchSession
 import com.ricebaby.video.search.SearchResults
 import com.ricebaby.video.search.SearchEvent
 import com.ricebaby.video.search.SearchRetryPolicy
@@ -22,9 +23,7 @@ import com.ricebaby.video.ui.detail.DetailPayload
 import com.ricebaby.video.ui.detail.DetailRegistry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +45,8 @@ data class SearchUiState(
     val favoriteKeys: Set<String> = emptySet(),
     val progress: Pair<Int, Int>? = null,
     val message: String? = null,
+    val checking: Set<String> = emptySet(),
+    val hidden: Int = 0,
 )
 
 @HiltViewModel
@@ -57,6 +58,7 @@ class SearchViewModel @Inject constructor(
     private val favoriteDao: FavoriteDao,
     private val searchHistoryDao: SearchHistoryDao,
     private val streamClient: SearchStreamClient,
+    private val probe: PlaybackProbe,
     private val detailRegistry: DetailRegistry,
 ) : ViewModel() {
 
@@ -67,10 +69,13 @@ class SearchViewModel @Inject constructor(
         val selectedTypes: Set<String> = emptySet(),
         val progress: Pair<Int, Int>? = null,
         val message: String? = null,
+        val checking: Set<String> = emptySet(),
     )
 
     private val transient = MutableStateFlow(Transient())
     private var searchJob: Job? = null
+    private var session: SearchSession? = null
+    private var opened: Pair<VideoItem, MutableStateFlow<List<VideoItem>>>? = null
     val isEditing: Boolean get() = transient.value.phase == SearchPhase.Idle
 
     init {
@@ -96,19 +101,29 @@ class SearchViewModel @Inject constructor(
             favoriteKeys = favorites,
             progress = t.progress,
             message = t.message,
+            checking = t.checking,
+            hidden = t.matches.hidden,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
+    }.stateIn(
+        viewModelScope,
+        // 首页长时间未打开搜索后，避免先渲染上一部影片的旧结果，再切回新查询的骨架。
+        SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
+        SearchUiState(phase = SearchPhase.Preparing),
+    )
 
     fun onQueryChange(value: String) {
         if (value == transient.value.query) return
-        searchJob?.cancel()
+        stopWork()
         transient.value = Transient(query = value)
     }
 
     fun submit(rawQuery: String) {
         val query = rawQuery.trim()
         if (query.isEmpty()) return
-        searchJob?.cancel()
+        val retryUnavailable = transient.value.let {
+            it.query == query && it.matches.hidden > 0 && it.matches.videos.isEmpty()
+        }
+        stopWork()
         searchJob = viewModelScope.launch {
             transient.value = Transient(query = query, phase = SearchPhase.Preparing)
             searchHistoryDao.upsert(SearchHistoryEntity(query, System.currentTimeMillis()))
@@ -119,7 +134,16 @@ class SearchViewModel @Inject constructor(
             }
             val sources = prepareSources()
             if (sources.isEmpty()) return@launch
-            val index = SearchIndex(query)
+            if (retryUnavailable) probe.retryUnavailable(instance.baseUrl)
+            val index = SearchSession(query, instance.baseUrl, sources, viewModelScope, probe) { matches, checking ->
+                val ui = transient.value
+                val selected = ui.selectedTypes.filterTo(mutableSetOf()) { type ->
+                    matches.typeCounts.any { it.first == type }
+                }
+                transient.value = ui.copy(matches = matches, selectedTypes = selected, checking = checking)
+                opened?.let { (item, lines) -> lines.value = matches.candidatesFor(item) }
+            }
+            session = index
             var attempts = 0
             do {
                 var retry = false
@@ -131,10 +155,8 @@ class SearchViewModel @Inject constructor(
                             progress = 0 to event.totalSources,
                         )
                         is SearchEvent.Videos -> {
-                            val matches = withContext(Dispatchers.Default) { index.append(event.videos) }
-                            if (matches != null) {
-                                transient.value = transient.value.copy(matches = matches, phase = SearchPhase.Streaming)
-                            }
+                            transient.value = current.copy(phase = SearchPhase.Streaming)
+                            index.append(event.videos)
                         }
                         is SearchEvent.Progress -> transient.value = current.copy(
                             phase = SearchPhase.Streaming,
@@ -146,7 +168,7 @@ class SearchViewModel @Inject constructor(
                             message = if (current.matches.videos.isEmpty()) "没有找到相关影片" else null,
                         )
                         is SearchEvent.Error -> {
-                            val hasResults = current.matches.videos.isNotEmpty()
+                            val hasResults = current.matches.videos.isNotEmpty() || current.matches.hidden > 0
                             retry = SearchRetryPolicy.shouldRetry(hasResults, attempts)
                             if (retry) {
                                 attempts++
@@ -188,14 +210,26 @@ class SearchViewModel @Inject constructor(
         return emptyList()
     }
 
-    fun cancel() {
-        if (searchJob?.isActive != true) return
+    fun visibleResults(keys: Set<String>, browsing: Boolean) {
+        session?.visible(keys, browsing)
+    }
+
+    private fun stopWork() {
+        session?.close()
+        session = null
+        opened = null
         searchJob?.cancel()
         searchJob = null
+    }
+
+    fun cancel() {
+        if (session == null && searchJob?.isActive != true) return
+        stopWork()
         val current = transient.value
         transient.value = current.copy(
             phase = if (current.matches.videos.isEmpty()) SearchPhase.Idle else SearchPhase.Done,
             progress = null,
+            checking = emptySet(),
         )
     }
 
@@ -238,9 +272,13 @@ class SearchViewModel @Inject constructor(
     fun clearHistory() = viewModelScope.launch { searchHistoryDao.clear() }
 
     /** 把同名结果打包交给详情页，返回导航用的 key */
-    fun handOffToDetail(scored: ScoredVideo): String {
+    fun handOffToDetail(scored: ScoredVideo): String? {
         val candidates = transient.value.matches.candidatesFor(scored.item)
-        detailRegistry.put(scored.key, DetailPayload(scored.item, candidates))
-        return scored.key
+        val target = candidates.firstOrNull() ?: return null
+        val key = "${target.source}:${target.vodId}"
+        val lines = MutableStateFlow(candidates)
+        opened = target to lines
+        detailRegistry.put(key, DetailPayload(target, candidates, lines))
+        return key
     }
 }

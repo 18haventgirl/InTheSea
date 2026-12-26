@@ -29,6 +29,8 @@ class PlaybackHistory @Inject constructor(private val dao: HistoryDao) {
         }
     }
 
+    fun observeRecord(source: String, vodId: String) = dao.observeRecord(source, vodId)
+
     suspend fun find(source: String, vodId: String): HistoryEntity? =
         mutex.withLock { dao.find(source, vodId) }
 }

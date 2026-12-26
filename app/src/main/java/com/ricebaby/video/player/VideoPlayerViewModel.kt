@@ -65,7 +65,7 @@ class VideoPlayerViewModel @Inject constructor(
 
     private val key: String = savedStateHandle.get<String>("vid").orEmpty()
     private val prepared = detailRegistry.consumePlayback(key)
-    private val payload = prepared?.payload ?: detailRegistry.take(key)
+    private val payload = (prepared?.payload ?: detailRegistry.take(key))?.forPlayer()
     private var lineJob: Job? = null
     private var favoriteJob: Job? = null
 
@@ -189,7 +189,9 @@ class VideoPlayerViewModel @Inject constructor(
 
     fun retry() = loadLine(_state.value.activeLine, _state.value.selectedEpisode)
 
-    fun createPlayer(): ExoPlayer = playerFactory.create()
+    internal val decoders = VideoDecoderPolicy()
+
+    fun createPlayer(): ExoPlayer = playerFactory.create(decoders)
 
     fun updateProgress(token: Long, positionMs: Long, durationMs: Long) {
         val state = _state.value

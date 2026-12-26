@@ -107,6 +107,7 @@ fun PosterItem(
     imageUrl: String?,
     modifier: Modifier = Modifier,
     cornerBadge: String? = null,
+    lineBadge: String? = null,
     bottomBadge: String? = null,
     subtitle: AnnotatedString? = null,
     isFavorite: Boolean? = null,
@@ -138,7 +139,19 @@ fun PosterItem(
                         .padding(start = 6.dp, top = 20.dp, end = 6.dp, bottom = 6.dp),
                 )
             }
-            if (!cornerBadge.isNullOrBlank()) {
+            if (lineBadge != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(start = 41.dp, end = 5.dp, top = 6.dp),
+                ) {
+                    Text(
+                        lineBadge, color = Color.White, style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.background(PosterShade, CircleShape)
+                            .border(.5.dp, Color(0x75B7E8FF), CircleShape)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
+            } else if (!cornerBadge.isNullOrBlank()) {
                 Row(
                     Modifier.align(Alignment.TopEnd).padding(6.dp)
                         .background(PosterShade, CircleShape)

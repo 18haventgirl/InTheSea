@@ -34,7 +34,8 @@ class SettingsRepository @Inject constructor(
         context.settingsDataStore.edit { prefs ->
             val current = SiteInstanceCodec.decodeInstances(prefs[KEY_INSTANCES].orEmpty())
             prefs[KEY_INSTANCES] = SiteInstanceCodec.encodeInstances(current + instance)
-            if (current.none { it.id == prefs[KEY_ACTIVE] }) prefs[KEY_ACTIVE] = id
+            // 重新验证时也可以改用自己的站点，不能继续选中原来的内置站点。
+            prefs[KEY_ACTIVE] = id
         }
         return id
     }

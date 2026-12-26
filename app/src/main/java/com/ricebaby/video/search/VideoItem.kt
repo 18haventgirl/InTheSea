@@ -2,6 +2,7 @@ package com.ricebaby.video.search
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 
 @Serializable
@@ -19,6 +20,8 @@ data class VideoItem(
     val source: String = "",
     val sourceDisplayName: String? = null,
     val latency: Long? = null,
+    @Transient val sample: StreamSample? = null,
+    @Transient val playbackLatency: Long? = null,
 ) {
     val vodId: String
         get() = vodIdElement?.toString()?.trim('"') ?: ""

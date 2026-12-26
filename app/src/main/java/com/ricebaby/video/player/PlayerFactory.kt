@@ -3,7 +3,9 @@ package com.ricebaby.video.player
 import android.content.Context
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
@@ -21,7 +23,7 @@ class PlayerFactory @Inject constructor(
     private val okHttpClient: OkHttpClient,
 ) {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun create(): ExoPlayer {
+    internal fun create(decoders: VideoDecoderPolicy): ExoPlayer {
         val streamingClient = okHttpClient.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -30,7 +32,13 @@ class PlayerFactory @Inject constructor(
             context,
             OkHttpDataSource.Factory(streamingClient),
         )
-        return ExoPlayer.Builder(context)
+        val renderers = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector { mime, secure, tunneled ->
+                val codecs = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneled)
+                decoders.select(mime, secure, tunneled, codecs) { it.name }
+            }
+        return ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .build()
     }

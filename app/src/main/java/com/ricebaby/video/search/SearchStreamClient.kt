@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,7 +48,7 @@ private data class SearchEventDto(
     val type: String = "",
     val totalSources: Int = 0,
     val source: String = "",
-    val videos: List<VideoItem> = emptyList(),
+    val videos: List<JsonElement> = emptyList(),
     val completedSources: Int = 0,
     val totalVideosFound: Int = 0,
     val message: String = "",
@@ -113,7 +116,15 @@ class SearchStreamClient @Inject constructor(
         "start" -> SearchEvent.Start(dto.totalSources)
         "videos" -> SearchEvent.Videos(
             source = dto.source,
-            videos = dto.videos.map { if (it.source.isBlank()) it.copy(source = dto.source) else it },
+            videos = dto.videos.mapNotNull { element ->
+                val record = element as? JsonObject ?: return@mapNotNull null
+                val item = try {
+                    json.decodeFromJsonElement<VideoItem>(record)
+                } catch (_: IllegalArgumentException) {
+                    return@mapNotNull null
+                }
+                item.copy(source = item.source.ifBlank { dto.source }, sample = record.streamSample())
+            },
         )
         "progress" -> SearchEvent.Progress(dto.completedSources, dto.totalSources, dto.totalVideosFound)
         "complete" -> SearchEvent.Complete(dto.totalVideosFound, dto.totalSources)

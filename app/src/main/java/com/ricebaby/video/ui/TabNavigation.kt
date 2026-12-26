@@ -41,7 +41,8 @@ internal fun Modifier.guardNavigationTouches(transitioning: () -> Boolean) = poi
     }
 }
 
-internal fun NavHostController.openDetail(owner: LifecycleOwner, handOff: () -> String) {
+internal fun NavHostController.openDetail(owner: LifecycleOwner, handOff: () -> String?) {
     if (!acceptsInputFrom(owner)) return
-    navigate("detail?vid=${Uri.encode(handOff())}") { launchSingleTop = true }
+    val key = handOff() ?: return
+    navigate("detail?vid=${Uri.encode(key)}") { launchSingleTop = true }
 }

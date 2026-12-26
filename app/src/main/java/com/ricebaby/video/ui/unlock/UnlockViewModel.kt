@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ricebaby.video.data.settings.SettingsRepository
 import com.ricebaby.video.data.settings.UnlockRepository
+import com.ricebaby.video.data.settings.SiteInstanceCodec
+import com.ricebaby.video.data.settings.isBuiltInSite
 import com.ricebaby.video.data.sources.SourceBootstrap
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -79,6 +81,10 @@ class UnlockViewModel @Inject constructor(
     fun submitSelfHosted(name: String, url: String) {
         val state = _uiState.value
         if (state.busy) return
+        if (SiteInstanceCodec.normalizeBaseUrl(url)?.let(::isBuiltInSite) == true) {
+            _uiState.update { it.copy(selfHostedError = "这是内置站点，请返回并输入访问口令") }
+            return
+        }
         _uiState.update { it.copy(busy = true, selfHostedError = null) }
         viewModelScope.launch {
             val id = settingsRepository.addInstance(name.ifBlank { "自定义站点" }, url)
@@ -87,7 +93,7 @@ class UnlockViewModel @Inject constructor(
                     it.copy(busy = false, selfHostedError = "地址无法识别，示例：video.example.com")
                 }
             } else {
-                unlockRepository.grant()
+                unlockRepository.grantSelfHosted()
                 _uiState.update { it.copy(busy = false, passphrase = "", reveal = false) }
                 sourceBootstrap.ensureReady()
             }

@@ -1,5 +1,8 @@
 package com.ricebaby.video.ui
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -57,6 +61,8 @@ import com.ricebaby.video.ui.unlock.UnlockViewModel
 import com.ricebaby.video.ui.watchlist.WatchlistScreen
 
 private data class TopTab(val route: String, val label: String, val icon: ImageVector, val active: ImageVector)
+
+private fun NavBackStackEntry.isPlayer() = destination.route?.substringBefore('?') == "video"
 
 private val topTabs = listOf(
     TopTab("home", "首页", Icons.Outlined.Home, Icons.Rounded.Home),
@@ -114,6 +120,7 @@ private fun NavigationDock(active: String?, onNavigate: (String) -> Unit) {
 @Composable
 private fun AppShell(navController: NavHostController) {
     val entry = navController.currentBackStackEntryAsState().value
+    val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
     val currentRoute = entry?.destination?.route
     val parent = navController.previousBackStackEntry?.destination?.route
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -137,8 +144,8 @@ private fun AppShell(navController: NavHostController) {
     }
     // 播放器全屏时要连 Scaffold 的内衬一起去掉，否则状态栏那一侧会露出浅色容器背景
     var playerFullscreen by rememberSaveable { mutableStateOf(false) }
-    val immersive = playerFullscreen && currentRoute.orEmpty().startsWith("video")
-    val playing = currentRoute.orEmpty().startsWith("video")
+    val playing = entry?.isPlayer() == true
+    val immersive = playerFullscreen && playing
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Scaffold(
         modifier = (if (immersive) Modifier else Modifier.safeDrawingPadding()).guardNavigationTouches {
@@ -148,7 +155,14 @@ private fun AppShell(navController: NavHostController) {
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!playing && !keyboardOpen) NavigationDock(activeTab(currentRoute, parent)) { onTab(entry, it) }
+            if (!playing && !keyboardOpen) {
+                // 先为详情预留底栏高度，避免返回栈已变化、播放器还在屏幕上时提前绘制浮栏。
+                Box(Modifier.drawWithContent {
+                    if (visibleEntries.none { it.isPlayer() }) drawContent()
+                }) {
+                    NavigationDock(activeTab(currentRoute, parent)) { onTab(entry, it) }
+                }
+            }
         },
     ) { innerPadding ->
         // 所有页面共用浮栏的实际高度，底部的透明边缘也不会点到背后的海报。
@@ -156,17 +170,24 @@ private fun AppShell(navController: NavHostController) {
             navController = navController,
             modifier = Modifier.padding(innerPadding).clipToBounds(),
             startDestination = "home",
+            // SurfaceView 是独立图层，不能跟随 Compose 的 alpha。进出播放器两侧须在同一帧换页。
             enterTransition = {
-                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
+                if (targetState.isPlayer()) EnterTransition.None
+                else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
                     androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(280)) { it / 8 }
             },
-            exitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) },
+            exitTransition = {
+                if (targetState.isPlayer()) ExitTransition.None
+                else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
+            },
             popEnterTransition = {
-                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
+                if (initialState.isPlayer()) EnterTransition.None
+                else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
                     androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(280)) { -it / 8 }
             },
             popExitTransition = {
-                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
+                if (initialState.isPlayer()) ExitTransition.None
+                else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
                     androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(280)) { it / 8 }
             },
         ) {
@@ -200,7 +221,16 @@ private fun AppShell(navController: NavHostController) {
                         type = androidx.navigation.NavType.StringType
                     },
                 ),
-            ) { com.ricebaby.video.player.VideoPlayerScreen(navController = navController, onFullscreenChange = { playerFullscreen = it }) }
+            ) {
+                // 即便没有动画，NavHost 仍会短暂保留离场条目。详情出现的那一帧就移除整页，
+                // 避免只隐藏视频后，黑色占位和下方文字还盖在透明的详情页上。
+                if (transition.targetState == EnterExitState.Visible) {
+                    com.ricebaby.video.player.VideoPlayerScreen(
+                        navController = navController,
+                        onFullscreenChange = { playerFullscreen = it },
+                    )
+                }
+            }
         }
     }
 }

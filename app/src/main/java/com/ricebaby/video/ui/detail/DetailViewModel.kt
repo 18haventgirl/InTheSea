@@ -10,6 +10,7 @@ import com.ricebaby.video.net.DetailClient
 import com.ricebaby.video.net.DetailOutcome
 import com.ricebaby.video.net.VideoDetail
 import com.ricebaby.video.player.PlaybackHistory
+import com.ricebaby.video.search.VideoItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -20,6 +21,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 data class LineEntry(val sourceId: String, val name: String)
+
+private fun VideoItem.lineEntry(): LineEntry {
+    val label = sourceDisplayName ?: source
+    return LineEntry(source, playbackLatency?.let { "$label · ${it}ms" } ?: label)
+}
 
 data class DetailUiState(
     val loading: Boolean = false,
@@ -54,10 +60,9 @@ class DetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val key: String = savedStateHandle.get<String>("vid").orEmpty()
-    private val payload = detailRegistry.take(key)
+    private var payload = detailRegistry.take(key)
     private var lineJob: Job? = null
     private var loadedBaseUrl: String? = null
-    private var returningFromPlayer = false
 
     private val _uiState = MutableStateFlow(DetailUiState())
     val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
@@ -70,12 +75,36 @@ class DetailViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 title = p.target.name,
                 poster = p.target.pic,
-                lines = p.candidates.map { LineEntry(it.source, it.sourceDisplayName ?: it.source) },
+                lines = p.candidates.map { it.lineEntry() },
             )
             // 从哪条线路点进来就先选哪条，别默认跳到第一个源
             val from = p.candidates.indexOfFirst { it.source == p.target.source }
             loadLine(if (from >= 0) from else 0)
+            p.updates?.let { updates ->
+                viewModelScope.launch { updates.collect(::refreshLines) }
+            }
         }
+    }
+
+    // 点开海报后剩余线路仍可能在测速。重排时按来源和影片 ID 保留用户正在看的线路。
+    private fun refreshLines(items: List<VideoItem>) {
+        val previous = payload ?: return
+        if (previous.candidates == items) return
+        val current = _uiState.value
+        val selected = previous.candidates.getOrNull(current.activeLine)
+        val next = items.indexOfFirst { selected != null && it.source == selected.source && it.vodId == selected.vodId }
+        payload = previous.copy(candidates = items)
+        if (items.isEmpty()) {
+            lineJob?.cancel()
+            loadedBaseUrl = null
+            _uiState.value = DetailUiState(title = current.title, error = "当前没有可用线路，请返回重新搜索")
+            return
+        }
+        _uiState.value = current.copy(
+            lines = items.map { it.lineEntry() },
+            activeLine = next.coerceAtLeast(0),
+        )
+        if (next < 0) loadLine(0)
     }
 
     fun loadLine(index: Int, attemptsLeft: Int = 3) {
@@ -108,19 +137,23 @@ class DetailViewModel @Inject constructor(
             }
             when (val outcome = detailClient.fetch(instance.baseUrl, target.vodId, sourceEntity)) {
                 is DetailOutcome.Success -> {
-                    val record = history.find(target.source, target.vodId)
                     loadedBaseUrl = instance.baseUrl
-                    _uiState.value = _uiState.value.copy(
-                        loading = false,
-                        detail = outcome.detail,
-                        poster = outcome.detail.pic?.takeIf { it.isNotBlank() } ?: _uiState.value.poster,
-                        title = outcome.detail.name.ifBlank { target.name },
-                    ).withHistory(record)
+                    // 只观察当前线路这条记录。播放中切集即同步，返回首帧不用先显示旧集数。
+                    history.observeRecord(target.source, target.vodId).collect { record ->
+                        val current = _uiState.value
+                        val loaded = if (!current.loading) current else current.copy(
+                            loading = false,
+                            detail = outcome.detail,
+                            poster = outcome.detail.pic?.takeIf { it.isNotBlank() } ?: current.poster,
+                            title = outcome.detail.name.ifBlank { target.name },
+                        )
+                        _uiState.value = loaded.withHistory(record)
+                    }
                 }
 
                 is DetailOutcome.Failed -> {
-                    val next = index + 1
-                    if (attemptsLeft > 1 && next < p.candidates.size) {
+                    val next = _uiState.value.activeLine + 1
+                    if (attemptsLeft > 1 && next < _uiState.value.lines.size) {
                         // 采集站时常整条线路抽风，自动顺延比停在错误页更有用
                         loadLine(next, attemptsLeft - 1)
                     } else {
@@ -135,25 +168,12 @@ class DetailViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(selectedEpisode = index, episodePicked = true)
     }
 
-    /** 从播放页返回时同步最新集数，不重新拉取详情。 */
-    fun refreshHistory() {
-        if (!returningFromPlayer) return
-        returningFromPlayer = false
-        val current = _uiState.value
-        val target = payload?.candidates?.getOrNull(current.activeLine) ?: return
-        if (current.detail == null || current.loading || current.error != null) return
-        viewModelScope.launch {
-            val record = history.find(target.source, target.vodId)
-            if (current === _uiState.value) _uiState.value = current.withHistory(record)
-        }
-    }
-
     fun preparePlayback(): String? {
         val current = _uiState.value
         val detail = current.detail ?: return null
         if (current.loading || current.error != null || current.selectedEpisode !in detail.episodes.indices) return null
         return detailRegistry.preparePlayback(
             payload ?: return null, current.activeLine, loadedBaseUrl ?: return null, detail,
-        ).also { returningFromPlayer = true }
+        )
     }
 }

@@ -4,8 +4,20 @@ import com.ricebaby.video.net.VideoDetail
 import com.ricebaby.video.search.VideoItem
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.StateFlow
 
-data class DetailPayload(val target: VideoItem, val candidates: List<VideoItem>)
+data class DetailPayload(
+    val target: VideoItem,
+    val candidates: List<VideoItem>,
+    val updates: StateFlow<List<VideoItem>>? = null,
+) {
+    // 详情的线路顺序保持不变。播放器从手选线路开始，故障后按测速结果回退。
+    internal fun forPlayer(): DetailPayload {
+        val index = candidates.indexOfFirst { it.source == target.source && it.vodId == target.vodId }
+        if (index <= 0) return this
+        return copy(candidates = listOf(target) + candidates.filterIndexed { i, _ -> i != index })
+    }
+}
 
 data class PreparedPlayback(val payload: DetailPayload, val baseUrl: String, val detail: VideoDetail)
 
@@ -19,7 +31,7 @@ class DetailRegistry @Inject constructor() {
     fun preparePlayback(payload: DetailPayload, line: Int, baseUrl: String, detail: VideoDetail): String {
         val target = payload.candidates[line]
         val key = "${target.source}:${target.vodId}"
-        val selected = payload.copy(target = target)
+        val selected = DetailPayload(target, payload.candidates)
         put(key, selected)
         prepared = key to PreparedPlayback(selected, baseUrl, detail)
         return key
