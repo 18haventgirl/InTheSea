@@ -20,7 +20,7 @@ enum class BootstrapState { Ready, NoSite, NoSubscription, Unreachable, NothingI
  */
 @Singleton
 class SourceBootstrap @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
     private val siteClient: SiteClient,
     private val syncer: SubscriptionSyncer,

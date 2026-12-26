@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
 import com.ricebaby.video.data.db.FavoriteDao
 import com.ricebaby.video.data.db.FavoriteEntity
-import com.ricebaby.video.data.db.HistoryDao
 import com.ricebaby.video.data.db.HistoryEntity
 import com.ricebaby.video.data.db.SourceDao
 import com.ricebaby.video.data.settings.SettingsRepository
@@ -15,8 +14,10 @@ import com.ricebaby.video.net.DetailClient
 import com.ricebaby.video.net.DetailOutcome
 import com.ricebaby.video.net.Episode
 import com.ricebaby.video.ui.detail.DetailRegistry
+import com.ricebaby.video.ui.detail.PreparedPlayback
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,18 +54,20 @@ data class PlaybackLine(val sourceId: String, val name: String, val vodId: Strin
 @HiltViewModel
 class VideoPlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val detailRegistry: DetailRegistry,
+    detailRegistry: DetailRegistry,
     private val detailClient: DetailClient,
     private val sourceDao: SourceDao,
     private val settingsRepository: SettingsRepository,
-    private val historyDao: HistoryDao,
+    private val history: PlaybackHistory,
     private val favoriteDao: FavoriteDao,
     private val playerFactory: PlayerFactory,
 ) : ViewModel() {
 
     private val key: String = savedStateHandle.get<String>("vid").orEmpty()
-    private val initialEpisode: Int = savedStateHandle.get<String>("ep")?.toIntOrNull() ?: 0
-    private val payload = detailRegistry.take(key)
+    private val prepared = detailRegistry.consumePlayback(key)
+    private val payload = prepared?.payload ?: detailRegistry.take(key)
+    private var lineJob: Job? = null
+    private var favoriteJob: Job? = null
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -85,88 +88,78 @@ class VideoPlayerViewModel @Inject constructor(
                 poster = p.target.pic,
                 lines = p.candidates.map { PlaybackLine(it.source, it.sourceDisplayName ?: it.source, it.vodId) },
             )
-            viewModelScope.launch {
-                val favKey = "${p.target.source}:${p.target.vodId}"
-                val favs = favoriteDao.observeAll().first()
-                _state.value = _state.value.copy(isFavorite = favs.any { "${it.source}:${it.vodId}" == favKey })
-            }
-            loadLine(initialEpisodeLine(), initialEpisode)
+            val index = p.candidates.indexOfFirst { it.source == p.target.source && it.vodId == p.target.vodId }
+            loadLine(index.coerceAtLeast(0), savedStateHandle.get<String>("ep")?.toIntOrNull(), prepared)
         }
     }
 
-    private fun initialEpisodeLine(): Int {
-        val target = payload?.target ?: return 0
-        return payload.candidates.indexOfFirst { it.source == target.source }.coerceAtLeast(0)
-    }
-
-    private fun loadLine(lineIndex: Int, episodeIndex: Int, attemptsLeft: Int = 6) {
+    private fun loadLine(lineIndex: Int, requested: Int?, cached: PreparedPlayback? = null) {
         val p = payload ?: return
-        val line = p.candidates.getOrNull(lineIndex) ?: return
+        if (lineIndex !in p.candidates.indices) return
+        lineJob?.cancel()
+        favoriteJob?.cancel()
+        latestPositionMs = 0
+        latestDurationMs = 0
+        activeBaseUrl = null
         _state.value = _state.value.copy(
-            loading = true,
-            error = null,
-            activeLine = lineIndex,
-            episodes = emptyList(),
-            streamUrl = null,
-            streamMimeType = null,
-            selectedEpisode = episodeIndex,
+            loading = true, error = null, activeLine = lineIndex, episodes = emptyList(),
+            streamUrl = null, streamMimeType = null, selectedEpisode = requested ?: 0,
+            isFavorite = false, resumePositionMs = 0,
         )
-        viewModelScope.launch {
+        lineJob = viewModelScope.launch {
             val base = settingsRepository.state.first().activeInstance?.baseUrl
-            activeBaseUrl = base
-            val sourceEntity = sourceDao.enabledOnce().firstOrNull { it.id == line.source }
-            if (base == null || sourceEntity == null) {
-                _state.value = _state.value.copy(loading = false, error = "资源不可用，请检查站点与同步状态")
+            if (base == null) {
+                _state.value = _state.value.copy(loading = false, error = "站点还没准备好，请稍后重试")
                 return@launch
             }
-            when (val outcome = detailClient.fetch(base, line.vodId, sourceEntity)) {
-                is DetailOutcome.Success -> {
-                    val detail = outcome.detail
-                    val resume = resolveResume(detail.episodes.size, episodeIndex)
-                    val raw = detail.episodes.getOrNull(resume.first)?.url
-                    _state.value = _state.value.copy(
-                        loading = false,
-                        episodes = detail.episodes,
-                        year = detail.year.orEmpty(),
-                        area = detail.area.orEmpty(),
-                        typeName = detail.typeName.orEmpty(),
-                        director = detail.director.orEmpty(),
-                        actor = detail.actor.orEmpty(),
-                        blurb = stripHtml(detail.content.orEmpty()),
-                        selectedEpisode = resume.first,
-                        // 与 Web 端"智能代理"一致：流地址走站点 /api/proxy，绕开头端 DNS/UA/CORS 限制
-                        streamUrl = raw?.let { proxyStreamUrl(base, it) },
-                        streamMimeType = raw?.let { streamMimeType(it) },
-                        resumePositionMs = resume.second,
-                        playbackToken = System.currentTimeMillis(),
-                        error = if (detail.episodes.isEmpty()) "该线路暂无可播剧集" else null,
-                    )
+            activeBaseUrl = base
+            val record = if (requested == null) history.find(p.target.source, p.target.vodId) else null
+            val last = minOf(lineIndex + 5, p.candidates.lastIndex)
+            for (index in lineIndex..last) {
+                val line = p.candidates[index]
+                _state.value = _state.value.copy(activeLine = index)
+                val source = sourceDao.enabledById(line.source)
+                val outcome = when {
+                    source == null -> DetailOutcome.Failed("资源已不可用")
+                    index == lineIndex && cached?.baseUrl == base -> DetailOutcome.Success(cached.detail)
+                    else -> detailClient.fetch(base, line.vodId, source)
                 }
-                is DetailOutcome.Failed -> {
-                    // 采集站时常整条线路抽风，自动顺延到下一条
-                    val next = lineIndex + 1
-                    if (attemptsLeft > 1 && next < p.candidates.size) {
-                        loadLine(next, episodeIndex, attemptsLeft - 1)
-                    } else {
-                        _state.value = _state.value.copy(loading = false, error = "「${line.name}」无法播放：${outcome.reason}")
+                val detail = (outcome as? DetailOutcome.Success)?.detail
+                if (detail == null || detail.episodes.isEmpty()) {
+                    if (index == last) {
+                        val reason = (outcome as? DetailOutcome.Failed)?.reason ?: "暂无可播剧集"
+                        _state.value = _state.value.copy(
+                            loading = false, error = "「${line.sourceDisplayName ?: line.source}」无法播放：$reason",
+                        )
+                    }
+                    continue
+                }
+                val episode = if (index == lineIndex) requested else requested ?: record?.episodeIndex ?: 0
+                val start = playbackStart(detail.episodes.size, episode, record) ?: continue
+                val raw = detail.episodes[start.episode].url
+                _state.value = _state.value.copy(
+                    loading = false,
+                    episodes = detail.episodes,
+                    year = detail.year.orEmpty(),
+                    area = detail.area.orEmpty(),
+                    typeName = detail.typeName ?: line.typeName.orEmpty(),
+                    director = detail.director.orEmpty(),
+                    actor = detail.actor.orEmpty(),
+                    blurb = stripHtml(detail.content.orEmpty()),
+                    selectedEpisode = start.episode,
+                    streamUrl = proxyStreamUrl(base, raw),
+                    streamMimeType = streamMimeType(raw),
+                    resumePositionMs = start.positionMs,
+                    playbackToken = _state.value.playbackToken + 1,
+                )
+                favoriteJob = viewModelScope.launch {
+                    favoriteDao.observeFavorite(line.source, line.vodId).collect {
+                        _state.value = _state.value.copy(isFavorite = it)
                     }
                 }
+                return@launch
             }
         }
-    }
-
-    /** 续播：优先调用方指定集；否则取历史记录里的集与位置 */
-    private suspend fun resolveResume(episodeCount: Int, requestedEpisode: Int): Pair<Int, Long> {
-        val p = payload ?: return requestedEpisode.coerceIn(0, (episodeCount - 1).coerceAtLeast(0)) to 0L
-        if (requestedEpisode > 0 || episodeCount == 0) {
-            return requestedEpisode.coerceAtMost(episodeCount - 1) to 0L
-        }
-        val record = historyDao.observeAll().first().firstOrNull {
-            it.source == p.target.source && it.vodId == p.target.vodId
-        }
-        val ep = (record?.episodeIndex ?: 0).coerceIn(0, episodeCount - 1)
-        val pos = if (ep == (record?.episodeIndex ?: 0)) (record?.positionMs ?: 0L) else 0L
-        return ep to pos
     }
 
     fun selectEpisode(index: Int) {
@@ -180,20 +173,24 @@ class VideoPlayerViewModel @Inject constructor(
             streamUrl = proxyStreamUrl(base, ep),
             streamMimeType = streamMimeType(ep),
             resumePositionMs = 0,
-            playbackToken = System.currentTimeMillis(),
+            playbackToken = _state.value.playbackToken + 1,
         )
     }
 
     fun switchLine(index: Int) {
-        if (index == _state.value.activeLine) return
+        if (index == _state.value.activeLine || index !in _state.value.lines.indices) return
         persistProgress()
         loadLine(index, _state.value.selectedEpisode)
     }
 
+    fun retry() = loadLine(_state.value.activeLine, _state.value.selectedEpisode)
+
     fun createPlayer(): ExoPlayer = playerFactory.create()
 
-    fun updateProgress(positionMs: Long, durationMs: Long) {
-        latestPositionMs = positionMs
+    fun updateProgress(token: Long, positionMs: Long, durationMs: Long) {
+        val state = _state.value
+        if (token != state.playbackToken || state.streamUrl == null || durationMs <= 0) return
+        latestPositionMs = positionMs.coerceIn(0, durationMs)
         latestDurationMs = durationMs
     }
 
@@ -201,8 +198,7 @@ class VideoPlayerViewModel @Inject constructor(
         val p = payload ?: return
         viewModelScope.launch {
             val target = p.candidates.getOrNull(_state.value.activeLine) ?: p.target
-            val favKey = "${target.source}:${target.vodId}"
-            val exists = favoriteDao.observeAll().first().any { "${it.source}:${it.vodId}" == favKey }
+            val exists = favoriteDao.observeFavorite(target.source, target.vodId).first()
             if (exists) {
                 favoriteDao.remove(target.source, target.vodId)
             } else {
@@ -212,39 +208,35 @@ class VideoPlayerViewModel @Inject constructor(
                         vodId = target.vodId,
                         name = _state.value.title,
                         pic = _state.value.poster,
+                        typeName = _state.value.typeName,
+                        remarks = target.remarks,
+                        year = _state.value.year,
                         sourceName = _state.value.lines.getOrNull(_state.value.activeLine)?.name,
                         addedAt = System.currentTimeMillis(),
                     ),
                 )
             }
-            _state.value = _state.value.copy(isFavorite = !exists)
         }
     }
 
     fun persistProgress() {
-        val p = payload ?: return
-        if (latestDurationMs <= 0) return
-        viewModelScope.launch {
-            val s = _state.value
-            // 记录在点片时那条源上，换线路播放也只留一条历史，续播才找得到
-            historyDao.upsert(
-                HistoryEntity(
-                    source = p.target.source,
-                    vodId = p.target.vodId,
-                    name = s.title,
-                    pic = s.poster,
-                    episodeIndex = s.selectedEpisode,
-                    episodeName = s.episodes.getOrNull(s.selectedEpisode)?.name,
-                    positionMs = latestPositionMs,
-                    durationMs = latestDurationMs,
-                    updatedAt = System.currentTimeMillis(),
-                ),
-            )
-        }
-    }
-
-    override fun onCleared() {
-        persistProgress()
-        super.onCleared()
+        val target = payload?.target ?: return
+        val s = _state.value
+        if (latestDurationMs <= 0 || s.streamUrl == null) return
+        // 换线保留一个历史键，切集前先捕获不可变快照，避免把上一集进度写进新集。
+        history.save(
+            HistoryEntity(
+                source = target.source,
+                vodId = target.vodId,
+                name = s.title,
+                pic = s.poster,
+                typeName = s.typeName,
+                episodeIndex = s.selectedEpisode,
+                episodeName = s.episodes.getOrNull(s.selectedEpisode)?.name,
+                positionMs = latestPositionMs,
+                durationMs = latestDurationMs,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
     }
 }

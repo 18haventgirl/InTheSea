@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -86,7 +86,7 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Dimens.xl)
-            .alpha(appear.value),
+            .graphicsLayer { alpha = appear.value },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -105,7 +105,7 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
         )
         Spacer(Modifier.height(Dimens.xxl))
         Column(
-            modifier = Modifier.fillMaxWidth().offset(x = shake.value.dp),
+            modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = shake.value.dp.toPx() },
             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
             OutlinedTextField(

@@ -4,14 +4,36 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.util.Rational
+import android.os.Build
+import android.os.SystemClock
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
+import androidx.core.graphics.drawable.toDrawable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,7 +51,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -40,7 +61,7 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.outlined.BrightnessHigh
-import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -58,14 +79,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,18 +97,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlin.math.max
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -102,8 +119,13 @@ import kotlin.math.roundToInt
 import com.ricebaby.video.ui.components.EpisodeChipRow
 import com.ricebaby.video.ui.theme.Dimens
 
+private enum class PlaybackFailure(val label: String) {
+    Stream("播放失败"), Stall("线路卡顿"),
+}
+
 private val SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun VideoPlayerScreen(
     navController: NavHostController,
@@ -113,10 +135,9 @@ fun VideoPlayerScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context.findActivity()
-    val scope = rememberCoroutineScope()
 
     var fullscreen by remember { mutableStateOf(false) }
-    var inPip by remember { mutableStateOf(false) }
+    var inPip by remember(activity) { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     var controlsVisible by remember { mutableStateOf(true) }
     var speedMenuOpen by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1f) }
@@ -124,7 +145,8 @@ fun VideoPlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var playbackError by remember { mutableStateOf<PlaybackFailure?>(null) }
+    var seeking by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
 
     // 滑动手势：0 未识别 / 1 横向调进度 / 2 纵向调亮度音量
@@ -141,108 +163,135 @@ fun VideoPlayerScreen(
     var gestureActive by remember { mutableStateOf(false) }
     var gestureVolume by remember { mutableFloatStateOf(0f) }
     var gestureBrightness by remember { mutableFloatStateOf(0.5f) }
-    var speedBeforeHold by remember { mutableFloatStateOf(1f) }
     val pressScope = rememberCoroutineScope()
 
-    val player = remember {
-        viewModel.createPlayer().apply {
-            addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
-                override fun onPlayerError(e: PlaybackException) {
-                    error = "播放失败，正在尝试切换线路…"
-                }
-            })
-        }
+    val player = remember { viewModel.createPlayer() }
+
+    fun captureProgress() {
+        val token = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        viewModel.updateProgress(token, player.currentPosition, player.duration)
+        viewModel.persistProgress()
+    }
+
+    fun togglePlayback() {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+        if (player.isPlaying) player.pause() else player.play()
     }
 
     DisposableEffect(player) {
+        val originalBrightness = activity?.window?.attributes?.screenBrightness
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_ENDED) {
+                    controlsVisible = true
+                    captureProgress()
+                }
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) captureProgress()
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = PlaybackFailure.Stream
+                controlsVisible = true
+            }
+        }
+        player.addListener(listener)
         onDispose {
-            viewModel.updateProgress(player.currentPosition, player.duration.coerceAtLeast(0L))
-            viewModel.persistProgress()
-            // 手势调过的亮度属于这个 Window，不还原会带着离开播放页
-            activity?.window?.attributes?.let { lp ->
-                lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                activity?.window?.attributes = lp
+            captureProgress()
+            player.removeListener(listener)
+            activity?.window?.let { window ->
+                window.attributes = window.attributes.apply {
+                    screenBrightness = originalBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
             }
             player.release()
         }
     }
 
-    // 手势反馈浮层：手势进行中常驻，抬手后短暂停留再消失
-    LaunchedEffect(hudKind, hudValue, seekPreviewMs, gestureActive) {
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isInPictureInPictureMode != true) player.pause()
+    }
+
+    // 订阅小窗状态，避免每 400ms 跨进程轮询一次。
+    DisposableEffect(activity) {
+        val host = activity as? ComponentActivity
+        val listener = Consumer<PictureInPictureModeChangedInfo> { inPip = it.isInPictureInPictureMode }
+        host?.addOnPictureInPictureModeChangedListener(listener)
+        onDispose { host?.removeOnPictureInPictureModeChangedListener(listener) }
+    }
+
+    LaunchedEffect(hudKind, gestureActive) {
         if (hudKind != 0 && !gestureActive) {
             delay(700)
             hudKind = 0
         }
     }
 
-    // 小窗只保留画面：控制层与信息区在 PiP 矩形里会挤成一团
-    LaunchedEffect(activity) {
-        while (true) {
-            inPip = activity?.isInPictureInPictureMode == true
-            delay(400)
-        }
-    }
-
-    // 起播/切集：streamUrl 变化时替换媒体并续播
+    // 用媒体编号隔离进度、看门狗和延迟换线，避免上一集的回调污染下一集。
     LaunchedEffect(state.streamUrl, state.playbackToken) {
-        val url = state.streamUrl ?: return@LaunchedEffect
-        player.setMediaItem(
-            MediaItem.Builder()
-                .setUri(url)
-                .apply { state.streamMimeType?.let { setMimeType(it) } }
-                .build(),
-        )
+        val token = state.playbackToken
+        val url = state.streamUrl
+        playbackError = null
+        toast = null
+        seeking = false
+        positionMs = 0L
+        durationMs = 0L
+        if (url == null) {
+            player.stop()
+            player.clearMediaItems()
+            return@LaunchedEffect
+        }
+        val item = MediaItem.Builder()
+            .setMediaId(token.toString())
+            .setUri(url)
+            .apply { state.streamMimeType?.let { setMimeType(it) } }
+            .build()
+        player.setMediaItem(item, state.resumePositionMs)
         player.prepare()
-        if (state.resumePositionMs > 1000) {
-            player.seekTo(state.resumePositionMs)
-            toast = "已从上次位置继续播放"
-        }
+        if (state.resumePositionMs > 1000) toast = "已从上次位置继续播放"
         player.playWhenReady = true
-    }
 
-    // 错误自动切线路
-    LaunchedEffect(error) {
-        if (error != null && !state.loading) {
-            delay(1200)
-            error = null
-            val next = state.activeLine + 1
-            if (next < state.lines.size) viewModel.switchLine(next)
-        }
-    }
-
-    // 进度轮询 + 控制层自动隐藏
-    LaunchedEffect(player) {
-        var lastPosition = -1L
-        var stalledAt = 0L
-        var lastPersistAt = 0L
+        val tracker = StallTracker()
+        var lastPersistAt = SystemClock.elapsedRealtime()
         while (true) {
-            positionMs = player.currentPosition
-            durationMs = player.duration.coerceAtLeast(0L)
-            buffering = player.playbackState == Player.STATE_BUFFERING
-            if (durationMs > 0) viewModel.updateProgress(positionMs, durationMs)
-            // 只在离开播放页时落库的话，进程被杀（安装更新/系统回收）就整条历史都不剩
-            val now = System.currentTimeMillis()
-            if (durationMs > 0 && player.playWhenReady && now - lastPersistAt >= 10_000) {
+            val now = SystemClock.elapsedRealtime()
+            val position = player.currentPosition
+            val duration = player.duration.coerceAtLeast(0L)
+            positionMs = position
+            durationMs = duration
+            viewModel.updateProgress(token, position, duration)
+            if (duration > 0 && player.isPlaying && now - lastPersistAt >= 10_000) {
                 lastPersistAt = now
                 viewModel.persistProgress()
             }
-            // 代理线路可能整段卡死：位置长时间不推进就换线路，避免停在缓冲圈
-            if (player.playWhenReady && positionMs == lastPosition) {
-                if (stalledAt == 0L) stalledAt = System.currentTimeMillis()
-                else if (System.currentTimeMillis() - stalledAt > 25_000) {
-                    stalledAt = 0
-                    error = "线路卡顿，正在切换…"
-                }
-            } else {
-                stalledAt = 0
+            val advancing = player.playWhenReady && (player.isPlaying || buffering) && !gestureActive
+            if (tracker.stalled(now, position, advancing) && playbackError == null) {
+                playbackError = PlaybackFailure.Stall
+                controlsVisible = true
             }
-            lastPosition = positionMs
-            delay(500)
+            delay(if (controlsVisible) 500 else 1_000)
         }
     }
-    LaunchedEffect(controlsVisible, isPlaying, speedMenuOpen) {
-        if (controlsVisible && isPlaying && !speedMenuOpen) {
+
+    val hasNextLine = state.activeLine < state.lines.lastIndex
+    LaunchedEffect(playbackError, state.playbackToken, state.loading) {
+        if (playbackError == null || state.loading) return@LaunchedEffect
+        val position = player.currentPosition
+        delay(1200)
+        if (playbackError == PlaybackFailure.Stall && (player.currentPosition != position || !player.playWhenReady ||
+                player.playbackState == Player.STATE_ENDED)) {
+            playbackError = null
+        } else if (hasNextLine) {
+            viewModel.switchLine(state.activeLine + 1)
+        } else {
+            player.pause()
+        }
+    }
+
+    LaunchedEffect(controlsVisible, isPlaying, speedMenuOpen, seeking, gestureActive) {
+        if (controlsVisible && isPlaying && !speedMenuOpen && !seeking && !gestureActive) {
             delay(3500)
             controlsVisible = false
         }
@@ -261,10 +310,10 @@ fun VideoPlayerScreen(
             // 用 LANDSCAPE 而非 SENSOR_*/USER_*：关闭自动旋转时后两者会被系统降级为竖屏，
             // 点全屏没反应；LANDSCAPE 是硬性请求，任何旋转设置下都生效
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            window?.let { w -> w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = cutoutMode(extend = true) } }
+            window?.setCutoutMode(extend = true)
             // 状态栏/摄像头一侧露出的是**窗口背景**（浅色主题下就是一条白边），decor 视图盖不住它
             window?.decorView?.setBackgroundColor(android.graphics.Color.BLACK)
-            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+            window?.setBackgroundDrawable(android.graphics.Color.BLACK.toDrawable())
             window?.let {
                 androidx.core.view.WindowCompat.getInsetsController(it, it.decorView)
                     .hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
@@ -273,9 +322,9 @@ fun VideoPlayerScreen(
         onDispose {
             // 还原成 PORTRAIT 而不是 UNSPECIFIED：关闭自动旋转时后者会保持当前（横屏）不转回来
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            window?.let { w -> w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = cutoutMode(extend = false) } }
+            window?.setCutoutMode(extend = false)
             window?.decorView?.background = previousWindowBg
-            if (previousWindowBg != null) window?.setBackgroundDrawable(previousWindowBg)
+            if (previousWindowBg != null) window.setBackgroundDrawable(previousWindowBg)
             window?.let {
                 androidx.core.view.WindowCompat.getInsetsController(it, it.decorView)
                     .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
@@ -298,7 +347,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    val fullscreenModifier = if (fullscreen) {
+    val fullscreenModifier = if (fullscreen || inPip) {
         Modifier.fillMaxSize()
     } else {
         Modifier.fillMaxWidth().aspectRatio(16f / 9f)
@@ -310,20 +359,24 @@ fun VideoPlayerScreen(
             detectTapGestures(
                 onTap = {
                     if (inPip) {
-                        if (player.isPlaying) player.pause() else player.play()
+                        togglePlayback()
                     } else {
                         controlsVisible = !controlsVisible
                     }
                 },
                 onDoubleTap = {
-                    if (player.isPlaying) player.pause() else player.play()
+                    togglePlayback()
                     controlsVisible = true
                 },
                 onPress = { offset ->
                     // PressGestureScope 只暴露 awaitRelease，长按判定与按住循环自己搭
                     val left = offset.x < size.width / 2
+                    val previousSpeed = player.playbackParameters.speed
+                    val resumeOnRelease = player.playWhenReady
+                    var holding = false
                     val hold = pressScope.launch {
                         delay(longPressTimeoutMs)
+                        holding = true
                         gestureActive = true
                         controlsVisible = false
                         if (left) {
@@ -343,7 +396,6 @@ fun VideoPlayerScreen(
                             }
                         } else {
                             hudKind = 4
-                            speedBeforeHold = player.playbackParameters.speed
                             player.setPlaybackSpeed(2f)
                         }
                     }
@@ -353,16 +405,16 @@ fun VideoPlayerScreen(
                         // 横向/纵向拖拽接管了这次按压
                     } finally {
                         hold.cancel()
-                        when (hudKind) {
-                            5 -> player.play()
-                            4 -> player.setPlaybackSpeed(speedBeforeHold)
+                        if (holding) {
+                            if (left) player.playWhenReady = resumeOnRelease
+                            else player.setPlaybackSpeed(previousSpeed)
+                            gestureActive = false
+                            hudKind = 0
                         }
-                        gestureActive = false
-                        hudKind = 0
                     }
                 },
             )
-        }.pointerInput(durationMs) {
+        }.pointerInput(Unit) {
             val audio = context.getSystemService(AudioManager::class.java)
             detectDragGestures(
                 onDragStart = { offset ->
@@ -414,7 +466,7 @@ fun VideoPlayerScreen(
                             val lp = activity?.window?.attributes ?: return@detectDragGestures
                             gestureBrightness = (gestureBrightness + step).coerceIn(0.01f, 1f)
                             lp.screenBrightness = gestureBrightness
-                            activity?.window?.attributes = lp
+                            activity.window.attributes = lp
                             hudKind = 1
                             hudValue = gestureBrightness
                         } else {
@@ -435,28 +487,32 @@ fun VideoPlayerScreen(
                 }
             }
         }) {
-            key(state.playbackToken) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            // AndroidView 内嵌 PlayerView 时媒体帧与合成层不同步会闪黑帧，
-                            // media3 1.11 提供的 Compose 同步补丁专为此场景
-                            setEnableComposeSurfaceSyncWorkaround(true)
-                        }
-                    },
-                    update = { it.player = player },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            // 切集只替换 MediaItem，复用同一张视频 Surface。
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setEnableComposeSurfaceSyncWorkaround(true)
+                    }
+                },
+                update = { it.player = player },
+                onRelease = { it.player = null },
+                modifier = Modifier.fillMaxSize(),
+            )
 
             // 中央播放/暂停大按钮
-            if (!isPlaying && !buffering && !state.loading && controlsVisible && !inPip) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !isPlaying && !buffering && !state.loading && controlsVisible && !inPip &&
+                    state.streamUrl != null && playbackError == null,
+                modifier = Modifier.align(Alignment.Center),
+                enter = fadeIn(tween(150)) + scaleIn(tween(180), initialScale = 0.86f),
+                exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.94f),
+            ) {
                 IconButton(
-                    onClick = { if (player.isPlaying) player.pause() else player.play() },
-                    modifier = Modifier.align(Alignment.Center).size(56.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
+                    onClick = ::togglePlayback,
+                    modifier = Modifier.size(56.dp)
+                        .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.45f)),
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = "播放", tint = Color.White, modifier = Modifier.size(30.dp))
@@ -480,7 +536,7 @@ fun VideoPlayerScreen(
                             hudValue,
                         )
                         2 -> Triple(
-                            Icons.Outlined.VolumeUp,
+                            Icons.AutoMirrored.Outlined.VolumeUp,
                             "音量 ${(hudValue * 100).toInt()}%",
                             hudValue,
                         )
@@ -522,11 +578,16 @@ fun VideoPlayerScreen(
             }
 
             // 顶部栏：外层 Scaffold 已避让状态栏，这里再加 systemBarsPadding 会把整行压到画面中间
-            if (controlsVisible && !inPip) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = controlsVisible && !inPip,
+                modifier = Modifier.align(Alignment.TopStart),
+                enter = fadeIn(tween(160)) + slideInVertically(tween(190)) { -it / 4 },
+                exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { -it / 4 },
+            ) {
                 Row(
-                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
-                        .then(if (fullscreen) cutoutSafePadding() else Modifier)
+                        .then(if (fullscreen) Modifier.cutoutSafePadding() else Modifier)
                         .padding(start = Dimens.sm, end = Dimens.sm, top = Dimens.xs, bottom = Dimens.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -536,7 +597,6 @@ fun VideoPlayerScreen(
                                 // 全屏时左上角与返回键都表示"回到竖屏继续播放"，再按一次才离开播放页
                                 fullscreen = false
                             } else {
-                                viewModel.persistProgress()
                                 navController.popBackStack()
                             }
                         },
@@ -559,7 +619,7 @@ fun VideoPlayerScreen(
                     )
                     ControlButton(
                         onClick = viewModel::toggleFavorite,
-                        contentDescription = "收藏",
+                        contentDescription = if (state.isFavorite) "取消收藏" else "收藏",
                         icon = if (state.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                         tint = if (state.isFavorite) MaterialTheme.colorScheme.tertiary else Color.White,
                     )
@@ -572,14 +632,18 @@ fun VideoPlayerScreen(
             }
 
             // 底部控制条：同样不再叠加 systemBarsPadding，控制层贴着画面底边
-            if (controlsVisible && !inPip) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = controlsVisible && !inPip,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(160)) + slideInVertically(tween(190)) { it / 5 },
+                exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 5 },
+            ) {
                 Column(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
-                        .then(if (fullscreen) cutoutSafePadding() else Modifier)
+                        .then(if (fullscreen) Modifier.cutoutSafePadding() else Modifier)
                         .padding(horizontal = Dimens.sm, vertical = Dimens.xs),
                 ) {
-                    var seeking by remember { mutableStateOf(false) }
                     var seekFraction by remember { mutableFloatStateOf(0f) }
                     val shownFraction = (
                         if (seeking) seekFraction else if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
@@ -595,17 +659,25 @@ fun VideoPlayerScreen(
                             expanded = seeking,
                             modifier = Modifier.weight(1f).padding(horizontal = Dimens.md),
                             onDrag = { fraction ->
+                                if (!seeking) seekBaseMs = player.currentPosition
                                 seeking = true
+                                gestureActive = true
                                 seekFraction = fraction
                                 seekPreviewMs = (fraction * durationMs).toLong()
                                 hudKind = 3
                             },
                             onCommit = { fraction ->
-                                seeking = false
                                 if (durationMs > 0) {
-                                    player.seekTo((fraction * durationMs).toLong())
-                                    player.play()
+                                    positionMs = (fraction * durationMs).toLong()
+                                    player.seekTo(positionMs)
                                 }
+                                seeking = false
+                                gestureActive = false
+                            },
+                            onCancel = {
+                                seeking = false
+                                gestureActive = false
+                                hudKind = 0
                             },
                         )
                         Text(
@@ -616,7 +688,7 @@ fun VideoPlayerScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ControlButton(
-                            onClick = { if (isPlaying) player.pause() else player.play() },
+                            onClick = ::togglePlayback,
                             contentDescription = if (isPlaying) "暂停" else "播放",
                             icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         )
@@ -677,20 +749,29 @@ fun VideoPlayerScreen(
                 }
             }
 
-            if (state.loading || buffering) {
+            if (state.loading || (buffering && playbackError == null)) {
                 CircularProgressIndicator(
                     color = Color.White,
                     modifier = Modifier.align(Alignment.Center).size(30.dp),
                     strokeWidth = 2.5.dp,
                 )
             }
-            state.error?.let {
-                Text(
-                    it,
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.align(Alignment.Center).padding(Dimens.xl),
-                )
+            val failure = state.error ?: playbackError?.let {
+                if (hasNextLine) "${it.label}，正在尝试下一条线路…" else "${it.label}，已无后续线路"
+            }
+            if (failure != null && !inPip) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center)
+                        .clip(RoundedCornerShape(Dimens.md))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = Dimens.lg, vertical = Dimens.sm),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(failure, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                    if (state.lines.isNotEmpty() && (state.error != null || !hasNextLine)) {
+                        TextButton(onClick = viewModel::retry) { Text("重试", color = Color.White) }
+                    }
+                }
             }
             toast?.let {
                 Text(
@@ -753,6 +834,7 @@ fun VideoPlayerScreen(
                                 state.blurb,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.animateContentSize(tween(200)),
                                 maxLines = if (blurbExpanded) Int.MAX_VALUE else 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -777,7 +859,7 @@ fun VideoPlayerScreen(
                         modifier = Modifier.padding(horizontal = Dimens.screen),
                     )
                     EpisodeChipRow(
-                        episodes = state.episodes.map { it.name },
+                        episodes = remember(state.episodes) { state.episodes.map { it.name } },
                         selected = state.selectedEpisode,
                         onSelect = { viewModel.selectEpisode(it) },
                         modifier = Modifier.padding(horizontal = Dimens.screen),
@@ -806,11 +888,11 @@ private fun ControlButton(
  * 横向改成对称留白，控件 cluster 才在画面正中；竖向仍按挖孔避让以兼容角孔机型。
  */
 @Composable
-private fun cutoutSafePadding(): Modifier {
+private fun Modifier.cutoutSafePadding(): Modifier {
     val insets = WindowInsets.displayCutout.asPaddingValues()
     val dir = LocalLayoutDirection.current
     val horizontal = maxOf(insets.calculateLeftPadding(dir), insets.calculateRightPadding(dir))
-    return Modifier.padding(
+    return padding(
         start = horizontal,
         end = horizontal,
         top = insets.calculateTopPadding(),
@@ -819,11 +901,14 @@ private fun cutoutSafePadding(): Modifier {
 }
 
 /** 全屏时允许画面延伸到刘海/挖孔区，退出后回到默认 */
-private fun cutoutMode(extend: Boolean): Int =
-    if (extend && android.os.Build.VERSION.SDK_INT >= 27)
-        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-    else
-        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+private fun android.view.Window.setCutoutMode(extend: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        attributes = attributes.apply {
+            layoutInDisplayCutoutMode = if (extend) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        }
+    }
+}
 
 /**
  * 自绘进度条：M3 Slider 的轨道只有 4dp、滑块 10dp，横屏下几乎按不准，
@@ -837,63 +922,50 @@ private fun SeekBar(
     modifier: Modifier = Modifier,
     onDrag: (Float) -> Unit,
     onCommit: (Float) -> Unit,
+    onCancel: () -> Unit,
 ) {
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    var lastFraction by remember { mutableFloatStateOf(fraction) }
-    val density = LocalDensity.current
-    val trackHeight = if (expanded) 8.dp else 5.dp
-    // 小球半径明显大于轨道高度，否则同色小球会「融」进填充里看不见
-    val thumbRadius = if (expanded) 11.dp else 8.dp
-    val thumbRadiusPx = with(density) { thumbRadius.toPx() }
-    Box(
-        modifier = modifier
-            .height(30.dp)
-            .onSizeChanged { widthPx = it.width.toFloat() }
+    val drag by rememberUpdatedState(onDrag)
+    val commit by rememberUpdatedState(onCommit)
+    val cancel by rememberUpdatedState(onCancel)
+    val trackHeight by animateDpAsState(if (expanded) 8.dp else 5.dp, tween(130), label = "trackHeight")
+    val thumbRadius by animateDpAsState(if (expanded) 11.dp else 8.dp, tween(130), label = "thumbRadius")
+    // 始终预留展开后的半径。仅在绘制阶段改变大小，拖动中轨道和触摸坐标不跳动。
+    val inset = 11.dp
+    Canvas(
+        modifier = modifier.height(36.dp)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress { commit(it.coerceIn(0f, 1f)); true }
+            }
             .pointerInput(Unit) {
+                var last: Float? = null
                 detectHorizontalDragGestures(
-                    onDragEnd = { onCommit(lastFraction) },
-                    onDragCancel = { onCommit(lastFraction) },
+                    onDragStart = { last = null },
+                    onDragEnd = { last?.let { commit(it) } },
+                    onDragCancel = { cancel() },
                 ) { change, _ ->
-                    lastFraction = SeekBarMath.fractionAt(change.position.x, widthPx, thumbRadiusPx)
-                    onDrag(lastFraction)
+                    val target = SeekBarMath.fractionAt(change.position.x, size.width.toFloat(), inset.toPx())
+                    last = target
+                    drag(target)
                 }
             }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    val target = SeekBarMath.fractionAt(offset.x, widthPx, thumbRadiusPx)
-                    onDrag(target)
-                    onCommit(target)
+                    val target = SeekBarMath.fractionAt(offset.x, size.width.toFloat(), inset.toPx())
+                    drag(target)
+                    commit(target)
                 }
             },
-        contentAlignment = Alignment.CenterStart,
     ) {
-        Box(
-            Modifier
-                .padding(horizontal = thumbRadius)
-                .fillMaxWidth()
-                .height(trackHeight)
-                .clip(RoundedCornerShape(Dimens.pillCorner))
-                .background(Color.White.copy(alpha = 0.30f)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                    .fillMaxHeight()
-                    .background(Color.White),
-            )
-        }
-        Box(
-            Modifier
-                .shadow(2.dp, CircleShape, clip = false)
-                .offset(
-                    x = with(density) {
-                        (SeekBarMath.fillEndPx(fraction, widthPx, thumbRadiusPx) - thumbRadiusPx).toDp()
-                    },
-                )
-                .size(thumbRadius * 2)
-                .clip(CircleShape)
-                .background(Color.White),
-        )
+        val margin = inset.toPx().coerceAtMost(size.width / 2)
+        val x = SeekBarMath.fillEndPx(fraction, size.width, margin)
+        val start = Offset(margin, center.y)
+        val end = Offset(size.width - margin, center.y)
+        val thumb = Offset(x, center.y)
+        drawLine(Color.White.copy(alpha = 0.30f), start, end, trackHeight.toPx(), StrokeCap.Round)
+        drawLine(Color.White, start, thumb, trackHeight.toPx(), StrokeCap.Round)
+        drawCircle(Color.Black.copy(alpha = 0.16f), thumbRadius.toPx() + 1.dp.toPx(), thumb)
+        drawCircle(Color.White, thumbRadius.toPx(), thumb)
     }
 }
 

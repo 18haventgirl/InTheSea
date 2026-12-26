@@ -17,9 +17,10 @@ import okhttp3.OkHttpClient
  */
 @Singleton
 class PlayerFactory @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient,
 ) {
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun create(): ExoPlayer {
         val streamingClient = okHttpClient.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)

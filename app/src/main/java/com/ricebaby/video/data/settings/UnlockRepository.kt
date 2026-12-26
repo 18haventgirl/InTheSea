@@ -18,7 +18,7 @@ private val Context.unlockDataStore: DataStore<Preferences> by preferencesDataSt
 /** 入口口令只需要验证一次，之后记住解锁状态。 */
 @Singleton
 class UnlockRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
 ) {
     val unlocked: Flow<Boolean> = context.unlockDataStore.data.map { it[KEY_UNLOCKED] == true }
 

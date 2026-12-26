@@ -31,7 +31,7 @@ data class UnlockUiState(
 
 @HiltViewModel
 class UnlockViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val unlockRepository: UnlockRepository,
     private val settingsRepository: SettingsRepository,
     private val sourceBootstrap: SourceBootstrap,
