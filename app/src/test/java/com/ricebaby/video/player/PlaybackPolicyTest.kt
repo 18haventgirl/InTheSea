@@ -38,8 +38,14 @@ class PlaybackPolicyTest {
     fun `空集不播放且历史集超界时不继承位置`() {
         assertNull(playbackStart(0, 1, history))
         assertEquals(PlaybackStart(0, 0), playbackStart(2, null, history))
-        assertEquals(PlaybackStart(1, 0), playbackStart(2, 5, history))
         assertEquals(PlaybackStart(4, 0), playbackStart(5, null, history.copy(positionMs = 60_000)))
+    }
+
+    @Test
+    fun `备用线路缺少指定集时跳过而不是播放别的集`() {
+        assertNull(playbackStart(3, 6, history))
+        assertNull(playbackStart(3, -1, null))
+        assertEquals(PlaybackStart(6, 0), playbackStart(7, 6, history))
     }
 
     @Test

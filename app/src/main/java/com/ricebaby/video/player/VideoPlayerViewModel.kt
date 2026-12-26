@@ -125,17 +125,21 @@ class VideoPlayerViewModel @Inject constructor(
                     else -> detailClient.fetch(base, line.vodId, source)
                 }
                 val detail = (outcome as? DetailOutcome.Success)?.detail
-                if (detail == null || detail.episodes.isEmpty()) {
+                val episode = if (index == lineIndex) requested else requested ?: record?.episodeIndex ?: 0
+                val start = detail?.let { playbackStart(it.episodes.size, episode, record) }
+                if (detail == null || start == null) {
                     if (index == last) {
-                        val reason = (outcome as? DetailOutcome.Failed)?.reason ?: "暂无可播剧集"
+                        val reason = when {
+                            outcome is DetailOutcome.Failed -> outcome.reason
+                            detail?.episodes.isNullOrEmpty() -> "暂无可播剧集"
+                            else -> "这条线路没有所选剧集"
+                        }
                         _state.value = _state.value.copy(
                             loading = false, error = "「${line.sourceDisplayName ?: line.source}」无法播放：$reason",
                         )
                     }
                     continue
                 }
-                val episode = if (index == lineIndex) requested else requested ?: record?.episodeIndex ?: 0
-                val start = playbackStart(detail.episodes.size, episode, record) ?: continue
                 val raw = detail.episodes[start.episode].url
                 _state.value = _state.value.copy(
                     loading = false,

@@ -7,7 +7,9 @@ internal data class PlaybackStart(val episode: Int, val positionMs: Long)
 /** null 表示沿用历史。显式选第 1 集和换线传入的 0 均从头播放。 */
 internal fun playbackStart(count: Int, requested: Int?, history: HistoryEntity?): PlaybackStart? {
     if (count <= 0) return null
-    val episode = requested?.coerceIn(0, count - 1) ?: history?.episodeIndex?.takeIf { it in 0 until count } ?: 0
+    // 备用线路可能少几集，不能把用户指定的集数截到这条线路的最后一集。
+    if (requested != null && requested !in 0 until count) return null
+    val episode = requested ?: history?.episodeIndex?.takeIf { it in 0 until count } ?: 0
     val position = if (requested == null && history != null && episode == history.episodeIndex) {
         if (history.durationMs > 0 && history.positionMs >= history.durationMs) 0L
         else history.positionMs.coerceAtLeast(0)

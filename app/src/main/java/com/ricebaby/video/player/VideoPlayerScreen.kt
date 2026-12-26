@@ -2,12 +2,15 @@ package com.ricebaby.video.player
 
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.media.AudioManager
-import android.util.Rational
 import android.os.Build
 import android.os.SystemClock
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -17,55 +20,43 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.core.app.PictureInPictureModeChangedInfo
-import androidx.core.util.Consumer
-import androidx.core.graphics.drawable.toDrawable
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.GestureCancellationException
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.outlined.BrightnessHigh
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
@@ -79,33 +70,45 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import kotlin.math.max
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.util.Consumer
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -113,11 +116,12 @@ import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.navigation.NavHostController
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import com.ricebaby.video.ui.components.EpisodeChipRow
 import com.ricebaby.video.ui.theme.Dimens
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class PlaybackFailure(val label: String) {
     Stream("播放失败"), Stall("线路卡顿"),
@@ -335,16 +339,25 @@ fun VideoPlayerScreen(
     // 全屏时系统返回先回到竖屏继续播放，不直接退出播放页
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
+    // 系统用画面在窗口中的位置做小窗过渡，避免把下方详情和选集一起缩进去。
+    val videoBounds = remember { Rect() }
     fun enterPip() {
-        if (activity == null) return
-        fullscreen = false
-        if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            activity.enterPictureInPictureMode(
-                android.app.PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build(),
-            )
+        if (activity == null || !activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            toast = "当前设备不支持小窗播放"
+            return
         }
+        val params = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .apply { if (!videoBounds.isEmpty) setSourceRectHint(videoBounds) }
+            .build()
+        val entered = try {
+            activity.enterPictureInPictureMode(params)
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (entered) fullscreen = false else toast = "暂时无法开启小窗，请检查系统设置"
     }
 
     val fullscreenModifier = if (fullscreen || inPip) {
@@ -496,15 +509,27 @@ fun VideoPlayerScreen(
                         setEnableComposeSurfaceSyncWorkaround(true)
                     }
                 },
-                update = { it.player = player },
-                onRelease = { it.player = null },
-                modifier = Modifier.fillMaxSize(),
+                update = {
+                    it.player = player
+                    it.keepScreenOn = isPlaying || (buffering && player.playWhenReady)
+                },
+                onRelease = {
+                    it.keepScreenOn = false
+                    it.player = null
+                },
+                modifier = Modifier.fillMaxSize().onGloballyPositioned {
+                    val bounds = it.boundsInWindow()
+                    videoBounds.set(
+                        bounds.left.roundToInt(), bounds.top.roundToInt(),
+                        bounds.right.roundToInt(), bounds.bottom.roundToInt(),
+                    )
+                },
             )
 
             // 中央播放/暂停大按钮
             androidx.compose.animation.AnimatedVisibility(
                 visible = !isPlaying && !buffering && !state.loading && controlsVisible && !inPip &&
-                    state.streamUrl != null && playbackError == null,
+                    state.streamUrl != null && playbackError == null && hudKind == 0,
                 modifier = Modifier.align(Alignment.Center),
                 enter = fadeIn(tween(150)) + scaleIn(tween(180), initialScale = 0.86f),
                 exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.94f),
@@ -520,16 +545,25 @@ fun VideoPlayerScreen(
             }
 
             // 手势反馈浮层：进行中常驻，抬手后短暂停留再消失
-            if (hudKind != 0 && !inPip) {
+            AnimatedContent(
+                targetState = if (inPip) 0 else hudKind,
+                modifier = Modifier.align(Alignment.Center),
+                transitionSpec = {
+                    ((fadeIn(tween(100)) + scaleIn(tween(130), initialScale = 0.94f))
+                        .togetherWith(fadeOut(tween(100)))).using(null)
+                },
+                contentAlignment = Alignment.Center,
+                label = "gestureHud",
+            ) { kind ->
+                if (kind == 0) return@AnimatedContent
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .align(Alignment.Center)
                         .clip(RoundedCornerShape(Dimens.md))
                         .background(Color.Black.copy(alpha = 0.66f))
                         .padding(horizontal = Dimens.xl, vertical = Dimens.md),
                 ) {
-                    val (icon, label, ratio) = when (hudKind) {
+                    val (icon, label, ratio) = when (kind) {
                         1 -> Triple(
                             Icons.Outlined.BrightnessHigh,
                             "亮度 ${(hudValue * 100).toInt()}%",
@@ -543,7 +577,7 @@ fun VideoPlayerScreen(
                         4 -> Triple(
                             Icons.Filled.FastForward,
                             "快进 2x",
-                            if (durationMs > 0) player.currentPosition.toFloat() / durationMs else 0f,
+                            0f,
                         )
                         5 -> Triple(
                             Icons.Filled.FastRewind,
@@ -564,7 +598,7 @@ fun VideoPlayerScreen(
                         modifier = Modifier.padding(top = Dimens.xs),
                     )
                     // 长按快进/快退只需要读出方向与时间，条没意义；亮度音量保留条但去掉末端小白点
-                    if (hudKind != 4 && hudKind != 5) {
+                    if (kind != 4 && kind != 5) {
                         LinearProgressIndicator(
                             progress = { ratio.coerceIn(0f, 1f) },
                             modifier = Modifier.padding(top = Dimens.sm).width(112.dp),
