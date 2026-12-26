@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.IntOffset
 import com.ricebaby.video.ui.theme.Dimens
 
 /** iOS 风格分段控件：选中块按格宽滑动，首页与待看共用同一套圆角与留白 */
@@ -48,7 +49,7 @@ fun SegmentedToggle(
         Box(
             modifier = Modifier
                 .padding(Dimens.segmentInset)
-                .offset(x = slotWidth * slide)
+                .offset { IntOffset((slotWidth * slide).roundToPx(), 0) }
                 .fillMaxHeight()
                 .width(slotWidth)
                 .clip(RoundedCornerShape(Dimens.segmentItemCorner))

@@ -19,6 +19,8 @@ class FakeSourceDao : SourceDao {
 
     override fun observeEnabled(): Flow<List<VideoSourceEntity>> = throw UnsupportedOperationException()
     override suspend fun enabledOnce(): List<VideoSourceEntity> = stored.values.toList()
+    override suspend fun enabledById(id: String) = stored[id]?.takeIf { it.enabled }
+    override suspend fun enabledCount() = stored.values.count { it.enabled }
     override suspend fun allOnce(): List<VideoSourceEntity> = stored.values.toList()
     override suspend fun lastSyncedAt(): Long? = stored.values.maxOfOrNull { it.updatedAt }
     override suspend fun deleteByIds(ids: List<String>) { ids.forEach { stored.remove(it) } }
@@ -112,6 +114,30 @@ class SubscriptionSyncerTest {
         } finally {
             site.shutdown()
         }
+    }
+
+    @Test
+    fun `损坏或格式错误的订阅不能清空设备已有清单`() = runBlocking {
+        val url = server.url("/list.json").toString()
+        val original = VideoSourceEntity("keep", "保留", "https://ok.com", subscriptionUrl = url)
+        dao.upsertAll(listOf(original))
+        for (bad in listOf("[{", "<html>", """{"sources":"oops"}""", """[{"wrong":1}]""")) {
+            server.enqueue(MockResponse().setBody(bad))
+            val outcome = syncer.sync(url)
+            assertEquals(1, outcome.errors.size)
+            assertEquals(original, dao.stored["keep"])
+        }
+    }
+
+    @Test
+    fun `清单地址重复只同步一次且无效 URL 不会导致崩溃`() = runBlocking {
+        val url = server.url("/list.json").toString()
+        server.enqueue(MockResponse().setBody("""[{"id":"one","name":"可用","baseUrl":"https://ok.com"}]"""))
+        val outcome = syncer.sync("http://,$url,$url")
+        assertEquals(1, server.requestCount)
+        assertEquals(1, outcome.accepted)
+        assertEquals(1, outcome.errors.size)
+        assertEquals(1, dao.stored.size)
     }
 
     @Test

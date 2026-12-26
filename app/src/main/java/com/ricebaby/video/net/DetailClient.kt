@@ -98,9 +98,9 @@ class DetailClient @Inject constructor(
                 .post(json.encodeToString(DetailRequestPayload.serializer(), payload).toRequestBody(jsonMedia))
                 .build()
             try {
-                http.newCall(request).execute().use { response ->
+                http.newCall(request).readResponse { response ->
                     if (!response.isSuccessful) {
-                        return@use DetailOutcome.Failed("服务返回 HTTP ${response.code}")
+                        return@readResponse DetailOutcome.Failed("服务返回 HTTP ${response.code}")
                     }
                     val body = response.body?.string().orEmpty().ifBlank { "{}" }
                     val dto = json.decodeFromString<DetailResponseDto>(body)

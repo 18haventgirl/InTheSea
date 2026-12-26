@@ -1,5 +1,7 @@
 package com.ricebaby.video.data.douban
 
+import com.ricebaby.video.net.readResponse
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -9,6 +11,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+const val FEED_PAGE_SIZE = 20
 
 data class DoubanItem(
     val id: String,
@@ -45,7 +49,7 @@ class DoubanRepository @Inject constructor(
 
     suspend fun recommend(baseUrl: String, tag: String, type: String, pageStart: Int): List<DoubanItem>? =
         get(
-            "$baseUrl/api/douban/recommend?tag=${java.net.URLEncoder.encode(tag, "UTF-8")}&type=$type&page_limit=20&page_start=$pageStart",
+            "$baseUrl/api/douban/recommend?tag=${java.net.URLEncoder.encode(tag, "UTF-8")}&type=$type&page_limit=$FEED_PAGE_SIZE&page_start=$pageStart",
         ) { raw ->
             json.decodeFromString<RecommendResponse>(raw).subjects.map {
                 DoubanItem(
@@ -62,12 +66,16 @@ class DoubanRepository @Inject constructor(
         val request = Request.Builder().url(url).header("Accept", "application/json").build()
         // 国内到 Pages 函数的路由会间歇性挂死或截断，单次请求等于把抖动直接甩给用户
         repeat(2) { attempt ->
-            val result = runCatching {
-                http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use null
+            val result = try {
+                http.newCall(request).readResponse { response ->
+                    if (!response.isSuccessful) return@readResponse null
                     parse(response.body?.string().orEmpty())
                 }
-            }.getOrNull()
+            } catch (_: IOException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
             if (result != null) return@withContext result
             if (attempt == 0) delay(RETRY_DELAY_MS)
         }

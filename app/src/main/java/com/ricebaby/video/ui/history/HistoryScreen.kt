@@ -28,7 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
@@ -41,7 +41,7 @@ fun HistoryScreen(
     navController: NavHostController,
     viewModel: WatchlistViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
     // 外层 AppRoot 的 Scaffold 已避让系统栏，内层不能重复计算
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
         Column(
@@ -55,7 +55,7 @@ fun HistoryScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.md, bottom = Dimens.md),
             )
-            if (uiState.history.isEmpty()) {
+            if (history.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         "还没有观看记录，播放后自动留在这里",
@@ -71,9 +71,10 @@ fun HistoryScreen(
                         start = Dimens.screen, end = Dimens.screen, bottom = Dimens.scrollEnd,
                     ),
                 ) {
-                    items(uiState.history, key = { "${it.source}:${it.vodId}" }) { entry ->
+                    items(history, key = { "${it.source}:${it.vodId}" }) { entry ->
                         HistoryRow(
                             entry = entry,
+                            modifier = Modifier.animateItem(),
                             onClick = {
                                 val key = viewModel.handOffHistory(entry)
                                 navController.navigate("detail?vid=${android.net.Uri.encode(key)}")
@@ -88,9 +89,9 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun HistoryRow(entry: HistoryEntity, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryRow(entry: HistoryEntity, onClick: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = Dimens.md),
         verticalAlignment = Alignment.CenterVertically,

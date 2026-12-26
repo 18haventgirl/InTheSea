@@ -1,5 +1,8 @@
 package com.ricebaby.video.ui.search
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -33,9 +39,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,13 +50,15 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.ricebaby.video.ui.common.VideoCard
+import com.ricebaby.video.ui.components.CollapsibleChipRow
 import com.ricebaby.video.ui.components.EmptyState
 import com.ricebaby.video.ui.components.PosterSkeleton
 import com.ricebaby.video.ui.components.SelectChip
+import com.ricebaby.video.ui.components.rememberShimmerProgress
 import com.ricebaby.video.ui.theme.Dimens
 
 /** 准备与检索期间都算「在忙」，别在这一段露出空态 */
@@ -71,14 +77,18 @@ fun SearchPanel(
     val input = uiState.query
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var filtersExpanded by remember { mutableStateOf(false) }
+    val busy = uiState.phase in busyPhases
+    val skeleton = if (busy && uiState.results.isEmpty()) rememberShimmerProgress() else null
 
     LaunchedEffect(uiState.message) {
-        uiState.message?.let { snackbarHostState.showSnackbar(it) }
+        // 无结果时下方已有持久提示。仅部分结果断流时另行告知。
+        if (uiState.results.isNotEmpty()) uiState.message?.let { snackbarHostState.showSnackbar(it) }
     }
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-        keyboard?.show()
+        if (viewModel.isEditing) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -101,8 +111,9 @@ fun SearchPanel(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                keyboard?.hide()
                                 viewModel.onQueryChange("")
+                                focusRequester.requestFocus()
+                                keyboard?.show()
                             },
                         ) {
                             Icon(Icons.Outlined.Close, contentDescription = "清空")
@@ -151,57 +162,48 @@ fun SearchPanel(
             ) {
                 uiState.history.forEach { item ->
                     SelectChip(label = item, selected = false) {
-                        viewModel.onQueryChange(item)
+                        keyboard?.hide()
                         viewModel.submit(item)
                     }
                 }
             }
         }
 
-        if (uiState.phase in busyPhases) {
-            val scanned = uiState.progress
-            SearchProgressBar(
-                fraction = scanned?.let { (done, total) -> if (total > 0) done.toFloat() / total else null },
-                caption = when {
-                    uiState.phase == SearchPhase.Preparing -> "正在准备资源…"
-                    scanned != null -> "正在检索 ${scanned.first}/${scanned.second} 个资源"
-                    else -> "正在检索…"
-                },
-                onCancel = viewModel::cancel,
-            )
-            VGap(Dimens.md)
-        }
+        Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
+            if (busy) {
+                val scanned = uiState.progress
+                SearchProgressBar(
+                    fraction = scanned?.let { (done, total) -> if (total > 0) done.toFloat() / total else null },
+                    caption = when {
+                        uiState.phase == SearchPhase.Preparing -> "正在准备资源…"
+                        scanned != null -> "正在检索 ${scanned.first}/${scanned.second} 个资源"
+                        else -> "正在检索…"
+                    },
+                    onCancel = viewModel::cancel,
+                )
+                VGap(Dimens.md)
+            }
 
-        if (uiState.phase !in busyPhases && uiState.typeCounts.isNotEmpty()) {
-            FlowRow(
-                maxLines = if (filtersExpanded) Int.MAX_VALUE else 2,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                itemVerticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = Dimens.screen),
-            ) {
-                // 来源不再做胶囊：每张结果卡片自带资源名，重复一排只是占地方
-                FilterCaption("类型")
-                uiState.typeCounts.forEach { (name, count) ->
-                    FilterPill(text = "$name $count", selected = name in uiState.selectedTypes) {
-                        viewModel.toggleTypeFilter(name)
+            if (!busy && uiState.typeCounts.isNotEmpty()) {
+                CollapsibleChipRow(
+                    expandLabel = "展开全部筛选",
+                    modifier = Modifier.padding(horizontal = Dimens.screen)
+                        .heightIn(max = 216.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    // 来源不再做胶囊：每张结果卡片自带资源名，重复一排只是占地方
+                    FilterCaption("类型")
+                    uiState.typeCounts.forEach { (name, count) ->
+                        FilterPill(text = "$name $count", selected = name in uiState.selectedTypes) {
+                            viewModel.toggleTypeFilter(name)
+                        }
+                    }
+                    if (uiState.selectedTypes.isNotEmpty()) {
+                        FilterPill(text = "清除筛选", selected = false, onClick = viewModel::clearFilters)
                     }
                 }
-                if (uiState.selectedTypes.isNotEmpty()) {
-                    FilterPill(text = "清除筛选", selected = false, onClick = viewModel::clearFilters)
-                }
+                VGap(Dimens.md)
             }
-            Text(
-                if (filtersExpanded) "收起" else "展开全部筛选",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.sm)
-                    .clip(RoundedCornerShape(Dimens.sm))
-                    .clickable { filtersExpanded = !filtersExpanded }
-                    .padding(horizontal = Dimens.sm, vertical = 2.dp),
-            )
-            VGap(Dimens.md)
         }
 
         LazyVerticalGrid(
@@ -211,13 +213,13 @@ fun SearchPanel(
             contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.scrollEnd),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (uiState.results.isEmpty() && uiState.phase in busyPhases) {
-                items((1..6).toList(), key = { "sk-$it" }) {
-                    PosterSkeleton(modifier = Modifier.animateItem())
+            if (skeleton != null) {
+                items(6, key = { "sk-$it" }, contentType = { "skeleton" }) {
+                    PosterSkeleton(skeleton, modifier = Modifier.animateItem(placementSpec = null))
                 }
             }
             // 空态与错误态要留在页面上，不能只靠一闪而过的提示条
-            if (uiState.results.isEmpty() && uiState.phase !in busyPhases && uiState.query.isNotBlank()) {
+            if (uiState.results.isEmpty() && !busy && uiState.phase != SearchPhase.Idle) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(uiState.message ?: "没有找到相关影片")
                 }
@@ -225,6 +227,11 @@ fun SearchPanel(
             items(uiState.results, key = { it.key }) { scored ->
                 VideoCard(
                     video = scored.item,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(150),
+                        placementSpec = if (busy) null else tween(200),
+                        fadeOutSpec = tween(100),
+                    ),
                     isFavorite = scored.key in uiState.favoriteKeys,
                     onClick = {
                         val key = viewModel.handOffToDetail(scored)
@@ -263,8 +270,13 @@ private fun SearchProgressBar(fraction: Float?, caption: String, onCancel: () ->
                 gapSize = 0.dp,
             )
         } else {
+            val progress by animateFloatAsState(
+                targetValue = fraction.coerceIn(0f, 1f),
+                animationSpec = tween(180),
+                label = "searchProgress",
+            )
             LinearProgressIndicator(
-                progress = { fraction },
+                progress = { progress },
                 modifier = barModifier,
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,

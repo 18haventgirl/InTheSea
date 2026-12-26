@@ -5,9 +5,10 @@
 ## 功能
 
 **观影**
-- 多源聚合搜索，结果流式返回，可按线路与类型筛选
+- 多源聚合搜索，结果流式返回，按相关性和线路延迟排序，可按类型筛选
 - 首页标签流推荐，电影 / 剧集分区，标签可隐藏也可自行添加
-- 详情页切换线路；播放页只给影片详情与选集，线路失败或卡顿自动顺延
+- 详情页可切换线路，播放失败或卡顿时会跳过缺少当前集的线路，从同一集开头重播
+- 超过 36 集时按每组 24 集展示，续播会定位到上次观看的区间
 - 首页支持下拉刷新，标签与内容重新拉取
 - 倍速、快退快进、全屏横屏、小窗播放
 - 播放中左右滑动调进度，左半屏上下滑动调亮度、右半屏调音量，滑动过程实时跟手
@@ -49,10 +50,16 @@
 要求 Android Studio 2026.1.3+、JDK 21+、Android SDK 37。
 
 ```bash
-JAVA_HOME=<JDK 路径> ./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
 ```
 
+将 `JAVA_HOME` 指向 JDK，`ANDROID_HOME` 指向 Android SDK，或在 `local.properties` 中设置 `sdk.dir`。Windows 使用 `gradlew.bat`。首次运行会下载并校验 Gradle，网络代理按需配置在用户目录的 `.gradle/gradle.properties`。
+
+Release 构建开启 R8 和资源压缩。未配置本地 `signing.properties` 时生成未签名 APK。正式发布时请在仓库外保存该版本的 `app/build/outputs/mapping/release/mapping.txt`，便于还原崩溃堆栈。
+
 `main` 为稳定分支，`dev` 为集成分支，功能以 `feature/<里程碑>` 开发后合入并打 tag。仓库只存源码，签名密钥与构建产物不入库。
+
+[M27 验证记录](docs/M27-validation.md) 包含包体积对比、搜索基准测试方法及 Android 8.0 和 16 模拟器的回归结果。
 
 ## 说明
 

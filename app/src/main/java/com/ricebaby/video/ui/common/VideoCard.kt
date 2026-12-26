@@ -1,6 +1,7 @@
 package com.ricebaby.video.ui.common
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.ricebaby.video.search.VideoItem
 import com.ricebaby.video.ui.components.PosterItem
@@ -21,11 +22,13 @@ fun VideoCard(
         bottomBadge = video.remarks?.takeIf { it.isNotBlank() },
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite,
-        subtitle = listOfNotNull(
-            video.sourceDisplayName?.takeIf { it.isNotBlank() } ?: video.source.takeIf { it.isNotBlank() },
-            video.year,
-            video.typeName?.takeIf { it.isNotBlank() },
-        ).joinToString(" · "),
+        subtitle = remember(video) {
+            listOfNotNull(
+                video.sourceDisplayName?.takeIf { it.isNotBlank() } ?: video.source.takeIf { it.isNotBlank() },
+                video.year,
+                video.typeName?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+        },
         onClick = onClick,
     )
 }

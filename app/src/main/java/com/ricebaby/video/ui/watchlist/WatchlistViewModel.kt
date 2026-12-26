@@ -12,15 +12,8 @@ import com.ricebaby.video.ui.detail.DetailRegistry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-data class WatchlistUiState(
-    val favorites: List<FavoriteEntity> = emptyList(),
-    val history: List<HistoryEntity> = emptyList(),
-)
 
 @HiltViewModel
 class WatchlistViewModel @Inject constructor(
@@ -29,10 +22,11 @@ class WatchlistViewModel @Inject constructor(
     private val detailRegistry: DetailRegistry,
 ) : ViewModel() {
 
-    val uiState: StateFlow<WatchlistUiState> =
-        combine(favoriteDao.observeAll(), historyDao.observeAll()) { favs, hist ->
-            WatchlistUiState(favs, hist)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WatchlistUiState())
+    // 两个页面各自订阅，不因播放进度写入而重新加载收藏。
+    val favorites = favoriteDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val history = historyDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun removeFavorite(source: String, vodId: String) = viewModelScope.launch {
         favoriteDao.remove(source, vodId)

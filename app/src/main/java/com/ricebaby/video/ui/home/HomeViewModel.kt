@@ -6,8 +6,10 @@ import com.ricebaby.video.data.db.HistoryDao
 import com.ricebaby.video.data.db.SourceDao
 import com.ricebaby.video.data.douban.DoubanItem
 import com.ricebaby.video.data.douban.DoubanRepository
+import com.ricebaby.video.data.douban.FEED_PAGE_SIZE
 import com.ricebaby.video.data.douban.RecommendTagMapper
 import com.ricebaby.video.data.feed.FeedMergePolicy
+import com.ricebaby.video.data.feed.FeedPage
 import com.ricebaby.video.data.feed.FeedTagRules
 import com.ricebaby.video.data.feed.FeedTagStore
 import com.ricebaby.video.data.feed.RefreshNotice
@@ -38,6 +40,7 @@ data class HomeUiState(
     val activeTag: String = "",
     val isTv: Boolean = false,
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val error: String? = null,
     val canLoadMore: Boolean = false,
     val notice: String? = null,
@@ -54,11 +57,11 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     private data class Internal(
-        val items: List<DoubanItem> = emptyList(),
+        val page: FeedPage = FeedPage(),
         val serverTags: List<String> = emptyList(),
         val activeTag: String = "",
         val isTv: Boolean = false,
-        val pageStart: Int = 0,
+        val refreshing: Boolean = false,
         val loading: Boolean = false,
         val error: String? = null,
         val notice: String? = null,
@@ -69,25 +72,28 @@ class HomeViewModel @Inject constructor(
 
     // 连点标签/类型时只认最后一次请求的结果，否则慢响应会盖掉新数据、翻页也会串到别的标签上
     private var fetchJob: Job? = null
-    private var generation = 0
     private val tagsCache = mutableMapOf<String, List<String>>()
 
+    private val recommendation = historyDao.observeTypes()
+        .map { types -> RecommendTagMapper.bestTag(types.groupingBy { it }.eachCount()) }
+        .distinctUntilChanged()
+
     val uiState: StateFlow<HomeUiState> = combine(
-        historyDao.observeAll(),
+        recommendation,
         internal,
         tagStore.hiddenTags,
         tagStore.customTags,
-    ) { history, t, hidden, custom ->
+    ) { recommend, t, hidden, custom ->
         val type = if (t.isTv) "tv" else "movie"
         val hiddenForType = hidden[type].orEmpty()
         val visible = mergeTags(
             serverTags = t.serverTags,
-            recommend = recommendOf(history),
+            recommend = recommend,
             hidden = hiddenForType,
             custom = custom[type].orEmpty(),
         )
         HomeUiState(
-            items = t.items,
+            items = t.page.items,
             tags = visible,
             serverTags = t.serverTags,
             hiddenTags = hiddenForType,
@@ -96,7 +102,8 @@ class HomeViewModel @Inject constructor(
             isTv = t.isTv,
             loading = t.loading,
             error = t.error,
-            canLoadMore = t.items.isNotEmpty() && t.error == null,
+            refreshing = t.refreshing,
+            canLoadMore = t.page.hasMore && !t.loading && t.error == null,
             notice = t.notice,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
@@ -118,96 +125,86 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun bootstrap(base: String?) {
-        cancelFetch()
-        internal.value = Internal(isTv = internal.value.isTv, loading = true)
-        if (base == null) {
-            internal.value = internal.value.copy(loading = false, error = "站点还没准备好，请稍后重试")
-            return
-        }
-        val type = if (internal.value.isTv) "tv" else "movie"
-        // 先用上次成功的标签把位置钉住，网络回来再静默刷新
-        val cached = tagStore.serverTags("$base|$type").first()
-        if (cached.isNotEmpty() && internal.value.serverTags != cached) {
-            internal.value = internal.value.copy(serverTags = cached)
-        }
-        val serverTags = loadTags(base, type)
-        internal.value = internal.value.copy(serverTags = serverTags.orEmpty())
-        val visible = currentVisibleTags()
-        if (visible.isEmpty()) {
-            internal.value = internal.value.copy(loading = false, error = tagError(serverTags))
-            return
-        }
-        internal.value = internal.value.copy(activeTag = visible.first())
-        startFetch(replace = true)
+    // 将准备标签、同步清单和加载内容放在同一个 Job 中，快速切换时一起取消。
+    private fun launchLoad(state: Internal, block: suspend () -> Unit) {
+        fetchJob?.cancel()
+        internal.value = state.copy(loading = true, error = null, notice = null)
+        fetchJob = viewModelScope.launch { block() }
     }
 
-    fun setTag(tag: String) {
-        val t = internal.value
-        if (tag == t.activeTag) return
-        internal.value = t.copy(activeTag = tag, items = emptyList(), pageStart = 0, loading = true, error = null)
-        startFetch(replace = true)
-    }
-
-    fun setType(tv: Boolean) {
-        val t = internal.value
-        if (tv == t.isTv) return
-        val base = baseUrl ?: return
-        cancelFetch()
-        // 先切状态让骨架屏立刻出现；标签命中缓存时不用再等一次网络往返
-        internal.value = t.copy(isTv = tv, items = emptyList(), pageStart = 0, loading = true, error = null)
-        viewModelScope.launch {
-            val serverTags = loadTags(base, if (tv) "tv" else "movie")
-            if (internal.value.isTv != tv) return@launch
-            internal.value = internal.value.copy(serverTags = serverTags.orEmpty())
+    private fun bootstrap(base: String?, tv: Boolean = internal.value.isTv, preferred: String? = null) {
+        val type = if (tv) "tv" else "movie"
+        val scope = "$base|$type"
+        launchLoad(Internal(isTv = tv, serverTags = tagsCache[scope].orEmpty())) {
+            if (base == null) {
+                internal.value = internal.value.copy(loading = false, error = "站点还没准备好，请稍后重试")
+                return@launchLoad
+            }
+            val cached = tagsCache[scope] ?: tagStore.serverTags(scope).first()
+            if (cached.isNotEmpty()) internal.value = internal.value.copy(serverTags = cached)
+            val serverTags = loadTags(base, type) ?: cached
+            internal.value = internal.value.copy(serverTags = serverTags)
             val visible = currentVisibleTags()
             if (visible.isEmpty()) {
                 internal.value = internal.value.copy(loading = false, error = tagError(serverTags))
-            } else {
-                val keep = internal.value.activeTag.takeIf { it in visible }
-                internal.value = internal.value.copy(activeTag = keep ?: visible.first())
-                startFetch(replace = true)
+                return@launchLoad
             }
+            internal.value = internal.value.copy(activeTag = preferred?.takeIf { it in visible } ?: visible.first())
+            fetch(base, replace = true)
         }
     }
 
-    /** 下拉刷新：先重同步资源清单，再重拉标签，最后按当前标签重出第一页；旧内容在新结果落地前不清空 */
+    fun setTag(tag: String) {
+        val base = baseUrl ?: return
+        val snapshot = internal.value
+        if (tag == snapshot.activeTag) return
+        launchLoad(snapshot.copy(activeTag = tag, page = FeedPage(), refreshing = false)) {
+            fetch(base, replace = true)
+        }
+    }
+
+    fun setType(tv: Boolean) {
+        val current = internal.value
+        if (tv != current.isTv) bootstrap(baseUrl, tv, current.activeTag)
+    }
+
+    /** 刷新时保留旧内容与分页位置，只有成功得到新第一页才重置。 */
     fun refresh() {
         val base = baseUrl ?: return
-        val type = if (internal.value.isTv) "tv" else "movie"
-        cancelFetch()
+        val snapshot = internal.value
+        if (snapshot.refreshing) return
+        val type = if (snapshot.isTv) "tv" else "movie"
         tagsCache.remove("$base|$type")
-        viewModelScope.launch {
-            // 同步+标签可能跑几十秒，先把 loading 置真，下拉指示器才不会中途消失
-            internal.value = internal.value.copy(loading = true, error = null)
+        launchLoad(snapshot.copy(refreshing = true)) {
             val boot = sourceBootstrap.ensureReady(force = true)
-            val reason = if (boot.state == BootstrapState.Ready) null else boot.detail ?: "资源清单更新失败"
-            val sourceCount = sourceDao.enabledOnce().size
+            val reason = boot.detail ?: if (boot.state == BootstrapState.Ready) null else "资源清单更新失败"
+            val sourceCount = sourceDao.enabledCount()
             val serverTags = loadTags(base, type)
             if (serverTags == null) {
-                refreshContext = null
                 internal.value = internal.value.copy(
                     loading = false,
+                    refreshing = false,
+                    error = if (snapshot.page.items.isEmpty()) tagError(emptyList()) else null,
                     notice = RefreshNotice.compose(
                         reason ?: "站点标签加载失败",
                         sourceCount,
-                        FeedMergePolicy.decideReplace(internal.value.items, null),
+                        FeedMergePolicy.decideReplace(snapshot.page.items, null),
                         0,
                     ),
                 )
-                return@launch
+                return@launchLoad
             }
             internal.value = internal.value.copy(serverTags = serverTags)
             val visible = currentVisibleTags()
-            val active = if (internal.value.activeTag in visible) internal.value.activeTag else visible.firstOrNull().orEmpty()
-            refreshContext = RefreshContext(sourceCount, reason)
-            internal.value = internal.value.copy(activeTag = active, pageStart = 0, loading = true, error = null)
-            if (active.isNotEmpty()) {
-                startFetch(replace = true)
-            } else {
-                refreshContext = null
-                internal.value = internal.value.copy(loading = false)
+            val active = snapshot.activeTag.takeIf { it in visible } ?: visible.firstOrNull().orEmpty()
+            if (active.isEmpty()) {
+                clearSelection()
+                return@launchLoad
             }
+            if (active != snapshot.activeTag) {
+                internal.value = internal.value.copy(activeTag = active, page = FeedPage())
+            }
+            fetch(base, replace = true, refresh = RefreshContext(sourceCount, reason))
         }
     }
 
@@ -216,22 +213,23 @@ class HomeViewModel @Inject constructor(
     }
 
     private data class RefreshContext(val sourceCount: Int, val reason: String?)
-    private var refreshContext: RefreshContext? = null
 
     fun retry() {
         val base = baseUrl ?: return
-        if (internal.value.activeTag.isEmpty()) {
-            viewModelScope.launch { bootstrap(base) }
+        val snapshot = internal.value
+        if (snapshot.loading) return
+        if (snapshot.activeTag.isEmpty()) {
+            bootstrap(base)
         } else {
-            internal.value = internal.value.copy(items = emptyList(), pageStart = 0, loading = true, error = null)
-            startFetch(replace = true)
+            launchLoad(snapshot) { fetch(base, replace = snapshot.page.items.isEmpty()) }
         }
     }
 
     fun loadMore() {
+        val base = baseUrl ?: return
         val t = internal.value
-        if (t.loading || t.error != null || t.activeTag.isEmpty() || t.items.isEmpty()) return
-        startFetch(replace = false)
+        if (t.loading || t.error != null || t.activeTag.isEmpty() || !t.page.hasMore) return
+        launchLoad(t) { fetch(base, replace = false) }
     }
 
     /** 标签管理：隐藏站点标签、增删自定义标签，改完把当前标签校正回可见集合 */
@@ -268,7 +266,16 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun alignActiveTag() {
         val visible = currentVisibleTags()
-        if (visible.isNotEmpty() && internal.value.activeTag !in visible) setTag(visible.first())
+        if (visible.isEmpty()) clearSelection()
+        else if (internal.value.activeTag !in visible) setTag(visible.first())
+    }
+
+    private fun clearSelection() {
+        fetchJob?.cancel()
+        internal.value = internal.value.copy(
+            activeTag = "", page = FeedPage(), loading = false, refreshing = false,
+            error = "暂无可见标签，请在管理中添加或恢复标签",
+        )
     }
 
     private suspend fun currentVisibleTags(): List<String> {
@@ -276,7 +283,7 @@ class HomeViewModel @Inject constructor(
         val (hidden, custom) = combine(tagStore.hiddenTags, tagStore.customTags) { h, c -> h to c }.first()
         return mergeTags(
             serverTags = internal.value.serverTags,
-            recommend = recommendOf(historyDao.observeAll().first()),
+            recommend = recommendation.first(),
             hidden = hidden[type].orEmpty(),
             custom = custom[type].orEmpty(),
         )
@@ -289,14 +296,8 @@ class HomeViewModel @Inject constructor(
         custom: List<String>,
     ): List<String> = FeedTagRules.merge(serverTags, recommend, hidden, custom, RECOMMEND_LABEL)
 
-    private fun recommendOf(history: List<com.ricebaby.video.data.db.HistoryEntity>): String? =
-        RecommendTagMapper.bestTag(
-            history.mapNotNull { it.typeName?.takeIf { n -> n.isNotBlank() } }
-                .groupingBy { it }.eachCount(),
-        )
-
-    private fun tagError(serverTags: List<String>?): String =
-        if (serverTags == null) "站点标签加载失败，点击重试" else "站点没有返回标签"
+    private fun tagError(serverTags: List<String>): String =
+        if (serverTags.isEmpty()) "站点标签加载失败，点击重试" else "暂无可见标签，请在管理中添加或恢复标签"
 
     private suspend fun loadTags(base: String, type: String): List<String>? {
         val scope = "$base|$type"
@@ -310,64 +311,47 @@ class HomeViewModel @Inject constructor(
         return fetched?.takeIf { it.isNotEmpty() }
     }
 
-    private fun cancelFetch() {
-        generation++
-        fetchJob?.cancel()
-        fetchJob = null
-    }
-
-    private fun startFetch(replace: Boolean) {
-        val base = baseUrl ?: return
+    private suspend fun fetch(base: String, replace: Boolean, refresh: RefreshContext? = null) {
         val snapshot = internal.value
         val tag = snapshot.activeTag
-        if (tag.isEmpty()) return
-        val type = if (snapshot.isTv) "tv" else "movie"
-        val pageStart = if (replace) 0 else snapshot.pageStart + 20
-        cancelFetch()
-        val g = generation
-        internal.value = snapshot.copy(loading = true, error = null)
-        fetchJob = viewModelScope.launch {
-            val target = if (tag == RECOMMEND_LABEL) {
-                recommendOf(historyDao.observeAll().first()) ?: "热门"
-            } else {
-                tag
-            }
-            val fetched = douban.recommend(base, target, type, pageStart)
-            if (g != generation) return@launch
-            if (replace) {
-                val old = snapshot.items
-                val decision = FeedMergePolicy.decideReplace(old, fetched)
-                val added = decision.items.count { item -> old.none { it.id == item.id } }
-                val ctx = refreshContext
-                refreshContext = null
-                internal.value = internal.value.copy(
-                    items = decision.items,
-                    pageStart = 0,
-                    loading = false,
-                    error = when {
-                        decision.items.isEmpty() && decision.failed -> "加载失败，点击重试"
-                        decision.items.isEmpty() -> "这个标签下暂时没有内容"
-                        else -> null
-                    },
-                    notice = when {
-                        ctx != null -> RefreshNotice.compose(ctx.reason, ctx.sourceCount, decision, added)
-                        decision.keptOld -> "网络返回不完整，已保留上次内容"
-                        else -> null
-                    },
-                )
-            } else {
-                val merged = (internal.value.items + fetched.orEmpty()).distinctBy { it.id }
-                internal.value = internal.value.copy(
-                    items = merged,
-                    pageStart = pageStart,
-                    loading = false,
-                    error = when {
-                        fetched == null -> "加载失败，点击重试"
-                        merged.isEmpty() -> "这个标签下暂时没有内容"
-                        else -> null
-                    },
-                )
-            }
+        // 观看历史更新后「为你推荐」可能变成另一个标签。翻页沿用首屏的实际标签，刷新再重新计算。
+        val target = when {
+            !replace && snapshot.page.requestTag != null -> snapshot.page.requestTag
+            tag == RECOMMEND_LABEL -> recommendation.first() ?: "热门"
+            else -> tag
         }
+        val type = if (snapshot.isTv) "tv" else "movie"
+        val pageStart = if (replace) 0 else snapshot.page.start + FEED_PAGE_SIZE
+        val fetched = douban.recommend(base, target, type, pageStart)
+        if (!replace) {
+            internal.value = internal.value.copy(
+                page = snapshot.page.append(fetched),
+                loading = false,
+                error = if (fetched == null) "下一页加载失败" else null,
+            )
+            return
+        }
+        val old = snapshot.page.items
+        val decision = FeedMergePolicy.decideReplace(old, fetched)
+        val notice = when {
+            refresh != null -> {
+                val ids = old.mapTo(hashSetOf()) { it.id }
+                val added = if (decision.keptOld) 0 else decision.items.count { it.id !in ids }
+                RefreshNotice.compose(refresh.reason, refresh.sourceCount, decision, added)
+            }
+            decision.keptOld -> "网络返回不完整，已保留上次内容"
+            else -> null
+        }
+        internal.value = internal.value.copy(
+            page = snapshot.page.replace(decision, target),
+            loading = false,
+            refreshing = false,
+            error = when {
+                decision.items.isNotEmpty() -> null
+                decision.failed -> "加载失败，点击重试"
+                else -> "这个标签下暂时没有内容"
+            },
+            notice = notice,
+        )
     }
 }

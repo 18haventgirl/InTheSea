@@ -13,6 +13,12 @@ interface SourceDao {
     @Query("SELECT * FROM video_sources WHERE enabled = 1")
     suspend fun enabledOnce(): List<VideoSourceEntity>
 
+    @Query("SELECT * FROM video_sources WHERE id = :id AND enabled = 1")
+    suspend fun enabledById(id: String): VideoSourceEntity?
+
+    @Query("SELECT COUNT(*) FROM video_sources WHERE enabled = 1")
+    suspend fun enabledCount(): Int
+
     @Query("SELECT COUNT(*) FROM video_sources")
     fun observeCount(): Flow<Int>
 
@@ -31,12 +37,24 @@ interface SourceDao {
     @Query("DELETE FROM video_sources WHERE subscriptionUrl = :url")
     suspend fun deleteBySubscription(url: String)
 
+    @androidx.room.Transaction
+    suspend fun replaceSubscription(url: String, sources: List<VideoSourceEntity>) {
+        deleteBySubscription(url)
+        upsertAll(sources)
+    }
+
     @Query("DELETE FROM video_sources")
     suspend fun clearAll()
 }
 
 @Dao
 interface FavoriteDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE source = :source AND vodId = :vodId)")
+    fun observeFavorite(source: String, vodId: String): Flow<Boolean>
+
+    @Query("SELECT source || ':' || vodId FROM favorites")
+    fun observeKeys(): Flow<List<String>>
+
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
     fun observeAll(): Flow<List<FavoriteEntity>>
 
@@ -55,6 +73,12 @@ interface FavoriteDao {
 
 @Dao
 interface HistoryDao {
+    @Query("SELECT * FROM history WHERE source = :source AND vodId = :vodId")
+    suspend fun find(source: String, vodId: String): HistoryEntity?
+
+    @Query("SELECT typeName FROM history WHERE typeName IS NOT NULL AND typeName != '' ORDER BY updatedAt DESC")
+    fun observeTypes(): Flow<List<String>>
+
     @Query("SELECT * FROM history ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<HistoryEntity>>
 

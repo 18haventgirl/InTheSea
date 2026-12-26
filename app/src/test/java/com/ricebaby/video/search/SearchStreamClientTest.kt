@@ -1,8 +1,15 @@
 package com.ricebaby.video.search
 
 import com.ricebaby.video.data.db.VideoSourceEntity
-import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -26,6 +33,12 @@ class SearchStreamClientTest {
     @After
     fun tearDown() = server.shutdown()
 
+    private fun events(query: String = "x", sources: List<VideoSourceEntity> = emptyList()) = runBlocking {
+        withTimeout(5_000) {
+            client.events(server.url("/").toString().removeSuffix("/"), query, sources).toList()
+        }
+    }
+
     @Test
     fun `解析 start videos progress complete 事件序列`() {
         val sse = """
@@ -39,24 +52,14 @@ class SearchStreamClientTest {
             |
             |""".trimMargin()
         server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(sse))
-        val events = mutableListOf<SearchEvent>()
-        val latch = CountDownLatch(1)
-        val handle = client.start(
-            server.url("/").toString().removeSuffix("/"),
+        val events = events(
             "凡人",
             listOf(VideoSourceEntity(id = "feifan", name = "非凡资源", baseUrl = "https://ffzy5.tv/api.php/provide/vod")),
-        ) { event ->
-            synchronized(events) { events += event }
-            if (event is SearchEvent.Complete) latch.countDown()
-        }
-        assertTrue(latch.await(10, TimeUnit.SECONDS))
-        handle.cancel()
-        synchronized(events) {
-            assertEquals(listOf("Start", "Videos", "Progress", "Complete"), events.map { it::class.simpleName })
-            val videos = events.filterIsInstance<SearchEvent.Videos>().first()
-            assertEquals("凡人修仙传", videos.videos[0].name)
-            assertEquals("12", videos.videos[0].vodId)
-        }
+        )
+        assertEquals(listOf("Start", "Videos", "Progress", "Complete"), events.map { it::class.simpleName })
+        val videos = events.filterIsInstance<SearchEvent.Videos>().first()
+        assertEquals("凡人修仙传", videos.videos[0].name)
+        assertEquals("12", videos.videos[0].vodId)
         val recorded = server.takeRequest()
         assertEquals("/api/search-parallel", recorded.path)
         val sentBody = recorded.body.readUtf8()
@@ -68,31 +71,47 @@ class SearchStreamClientTest {
     @Test
     fun `HTTP 失败产出 Error 事件`() {
         server.enqueue(MockResponse().setResponseCode(500))
-        val events = mutableListOf<SearchEvent>()
-        val latch = CountDownLatch(1)
-        val handle = client.start(server.url("/").toString().removeSuffix("/"), "x", emptyList()) {
-            synchronized(events) { events += it }
-            if (it is SearchEvent.Error) latch.countDown()
-        }
-        assertTrue(latch.await(5, TimeUnit.SECONDS))
-        handle.cancel()
-        assertTrue(events.single() is SearchEvent.Error)
+        assertTrue(events().single() is SearchEvent.Error)
     }
 
     @Test
     fun `坏行跳过不中断流`() {
         val sse = "data: {not json}\n\ndata: {\"type\":\"start\",\"totalSources\":1}\n\ndata: {\"type\":\"complete\",\"totalVideosFound\":0,\"totalSources\":1}\n\n"
         server.enqueue(MockResponse().setBody(sse))
-        val events = mutableListOf<SearchEvent>()
-        val latch = CountDownLatch(1)
-        val handle = client.start(server.url("/").toString().removeSuffix("/"), "x", emptyList()) {
-            synchronized(events) { events += it }
-            if (it is SearchEvent.Complete) latch.countDown()
+        assertEquals(listOf("Start", "Complete"), events().map { it::class.simpleName })
+    }
+
+    @Test
+    fun `没有终止事件的正常 EOF 也通知中断`() {
+        server.enqueue(MockResponse().setBody("data:{\"type\":\"start\"}\n\n"))
+        assertEquals(listOf(SearchEvent.Start(0), SearchEvent.Error("搜索连接中断")), events())
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertEquals(SearchEvent.Error("搜索连接中断"), events().single())
+    }
+
+    @Test
+    fun `终止事件只发一次并忽略后续数据`() {
+        server.enqueue(MockResponse().setBody("data:{\"type\":\"complete\"}\n\ndata: {\"type\":\"error\"}\n\n"))
+        assertEquals(SearchEvent.Complete(0, 0), events().single())
+        server.enqueue(MockResponse().setBody("data: {\"type\":\"error\",\"message\":\"失败\"}\n\ndata: {\"type\":\"complete\"}\n\n"))
+        assertEquals(SearchEvent.Error("失败"), events().single())
+    }
+
+    @Test
+    fun `停止收集可立即中断等待下一行的请求`() = runBlocking {
+        val started = CompletableDeferred<Call>()
+        val http = OkHttpClient.Builder().eventListener(object : EventListener() {
+            override fun responseHeadersEnd(call: Call, response: okhttp3.Response) {
+                started.complete(call)
+            }
+        }).build()
+        server.enqueue(MockResponse().setBody("data: {}\n").setBodyDelay(2, TimeUnit.SECONDS))
+        val job = launch {
+            SearchStreamClient(http).events(server.url("/").toString().removeSuffix("/"), "x", emptyList())
+                .collect { error("取消不应显示中断提示") }
         }
-        assertTrue(latch.await(5, TimeUnit.SECONDS))
-        handle.cancel()
-        synchronized(events) {
-            assertEquals(listOf("Start", "Complete"), events.map { it::class.simpleName })
-        }
+        val call = withTimeout(5_000) { started.await() }
+        job.cancelAndJoin()
+        assertTrue(call.isCanceled())
     }
 }

@@ -18,7 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.ricebaby.video.data.db.FavoriteEntity
@@ -31,7 +31,7 @@ fun WatchlistScreen(
     navController: NavHostController,
     viewModel: WatchlistViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     // 外层 AppRoot 的 Scaffold 已避让系统栏，内层不能重复计算
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
         Column(
@@ -45,11 +45,7 @@ fun WatchlistScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.md, bottom = Dimens.md),
             )
-            if (uiState.favorites.isEmpty()) {
-                EmptyHint("还没有收藏，搜索结果里点星标")
-            } else {
-                FavoritesTab(uiState.favorites, viewModel, navController)
-            }
+            FavoritesTab(favorites, viewModel, navController)
         }
     }
 }

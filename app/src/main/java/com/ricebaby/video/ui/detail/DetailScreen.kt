@@ -1,16 +1,18 @@
 package com.ricebaby.video.ui.detail
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -21,20 +23,17 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,31 +41,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import coil3.compose.AsyncImage
 import com.ricebaby.video.ui.common.stripHtml
 import com.ricebaby.video.ui.components.EpisodeChipRow
 import com.ricebaby.video.ui.components.LineChipRow
 import com.ricebaby.video.ui.theme.Dimens
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.height
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavHostController
-import coil3.compose.AsyncImage
-import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
     navController: NavHostController,
     viewModel: DetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
-    var expanded by remember { mutableStateOf(false) }
-    val snackbarScope = rememberCoroutineScope()
+    var expanded by remember(uiState.activeLine) { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshHistory() }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         // 外层 AppRoot 的 Scaffold 已避让系统栏，内层不能重复计算
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -135,6 +131,7 @@ fun DetailScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = if (expanded) Int.MAX_VALUE else 4,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.animateContentSize(tween(200)),
                     )
                     Text(
                         if (expanded) "收起" else "展开全部",
@@ -164,11 +161,16 @@ fun DetailScreen(
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
 
-                uiState.error != null -> Text(
-                    uiState.error!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                uiState.error != null -> {
+                    Text(
+                        uiState.error.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    if (uiState.lines.isNotEmpty()) {
+                        TextButton(onClick = { viewModel.loadLine(uiState.activeLine) }) { Text("重试") }
+                    }
+                }
 
                 else -> {
                     val episodes = uiState.detail?.episodes.orEmpty()
@@ -177,17 +179,16 @@ fun DetailScreen(
                     } else {
                         Text("选集", style = MaterialTheme.typography.titleMedium)
                         EpisodeChipRow(
-                            episodes = episodes.map { it.name },
+                            episodes = remember(episodes) { episodes.map { it.name } },
                             selected = uiState.selectedEpisode,
                             onSelect = { viewModel.selectEpisode(it) },
                         )
                         Button(
                             onClick = {
-                                snackbarScope.launch {
-                                    if (viewModel.canPlay()) {
-                                        navController.navigate("video?vid=${android.net.Uri.encode(viewModel.registryKey)}&ep=${uiState.selectedEpisode}")
-                                    } else {
-                                        snackbarHostState.showSnackbar("播放器将在下一里程碑接入")
+                                viewModel.preparePlayback()?.let { key ->
+                                    val ep = if (uiState.episodePicked) uiState.selectedEpisode.toString() else "auto"
+                                    navController.navigate("video?vid=${android.net.Uri.encode(key)}&ep=$ep") {
+                                        launchSingleTop = true
                                     }
                                 }
                             },
@@ -195,7 +196,12 @@ fun DetailScreen(
                             modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.md).height(52.dp),
                         ) {
                             val ep = episodes.getOrNull(uiState.selectedEpisode)
-                            Text(if (ep != null) "播放 · ${ep.name}" else "播放", style = MaterialTheme.typography.labelLarge)
+                            val label = when {
+                                ep == null -> "播放"
+                                uiState.hasHistory && !uiState.episodePicked -> "继续播放 · ${ep.name}"
+                                else -> "播放 · ${ep.name}"
+                            }
+                            Text(label, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

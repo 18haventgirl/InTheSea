@@ -6,8 +6,11 @@ package com.ricebaby.video.search
  * 所以档与档之间永远只看相关性。
  */
 data class RankKey(val tier: Int, val latency: Long, val score: Int) : Comparable<RankKey> {
-    override fun compareTo(other: RankKey): Int =
-        compareValuesBy(this, other, { it.tier }, { it.latency }, { -it.score })
+    override fun compareTo(other: RankKey): Int {
+        if (tier != other.tier) return tier.compareTo(other.tier)
+        if (latency != other.latency) return latency.compareTo(other.latency)
+        return other.score.compareTo(score)
+    }
 }
 
 object Ranking {

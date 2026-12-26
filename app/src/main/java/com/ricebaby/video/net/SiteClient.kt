@@ -54,7 +54,7 @@ class SiteClient @Inject constructor(
     suspend fun probe(baseUrl: String): ProbeOutcome = withContext(Dispatchers.IO) {
         val request = Request.Builder().url("$baseUrl/api/auth").get().build()
         try {
-            http.newCall(request).execute().use { response ->
+            http.newCall(request).readResponse { response ->
                 if (!response.isSuccessful) {
                     ProbeOutcome.Unreachable("服务返回 HTTP ${response.code}")
                 } else {
@@ -79,7 +79,7 @@ class SiteClient @Inject constructor(
             .post(json.encodeToString(AuthPostRequest(password)).toRequestBody(jsonMedia))
             .build()
         try {
-            http.newCall(request).execute().use { response ->
+            http.newCall(request).readResponse { response ->
                 if (!response.isSuccessful) {
                     LoginOutcome.Unreachable("服务返回 HTTP ${response.code}")
                 } else {
