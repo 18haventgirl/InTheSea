@@ -33,7 +33,7 @@ internal fun HomeWordmark(modifier: Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     Image(
         bitmap = ink,
-        contentDescription = stringResource(R.string.home_wordmark),
+        contentDescription = stringResource(R.string.app_name),
         modifier = modifier.semantics { heading() },
         alignment = Alignment.CenterStart,
         colorFilter = if (dark) nightInk else null,

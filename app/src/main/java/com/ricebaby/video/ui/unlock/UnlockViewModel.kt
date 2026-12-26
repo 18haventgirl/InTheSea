@@ -1,15 +1,11 @@
 package com.ricebaby.video.ui.unlock
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ricebaby.video.BuildConfig
-import com.ricebaby.video.R
 import com.ricebaby.video.data.settings.SettingsRepository
 import com.ricebaby.video.data.settings.UnlockRepository
 import com.ricebaby.video.data.sources.SourceBootstrap
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +26,6 @@ data class UnlockUiState(
 
 @HiltViewModel
 class UnlockViewModel @Inject constructor(
-    @param:ApplicationContext private val context: Context,
     private val unlockRepository: UnlockRepository,
     private val settingsRepository: SettingsRepository,
     private val sourceBootstrap: SourceBootstrap,
@@ -64,11 +59,7 @@ class UnlockViewModel @Inject constructor(
         _uiState.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             if (unlockRepository.submit(state.passphrase)) {
-                settingsRepository.ensureDefaultInstance(
-                    name = context.getString(R.string.app_name),
-                    baseUrlRaw = BuildConfig.DEFAULT_BASE_URL,
-                )
-                _uiState.update { it.copy(busy = false, unlocked = true) }
+                _uiState.update { it.copy(busy = false, passphrase = "", reveal = false) }
                 // 资源订阅当场补齐，首启即可搜索与播放
                 sourceBootstrap.ensureReady()
             } else {
@@ -97,7 +88,7 @@ class UnlockViewModel @Inject constructor(
                 }
             } else {
                 unlockRepository.grant()
-                _uiState.update { it.copy(busy = false, unlocked = true) }
+                _uiState.update { it.copy(busy = false, passphrase = "", reveal = false) }
                 sourceBootstrap.ensureReady()
             }
         }

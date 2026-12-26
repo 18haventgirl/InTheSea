@@ -2,7 +2,7 @@
   <img src="docs/screenshots/inthesea.png" width="288" alt="inthesea">
 </p>
 
-<h1 align="center">海里影视 · Android</h1>
+<h1 align="center">inthesea · 海里影视 Android 客户端</h1>
 
 <p align="center">
   在海报里选片，跨线路搜索，从上次停下的地方继续看。
@@ -15,6 +15,8 @@
   · <a href="#本地构建">本地构建</a>
 </p>
 
+> **M27 起可与旧版共存。** 新版桌面名称为 **inthesea**（`com.ricebaby.inthesea`），使用新的发布签名。M26 及以前的 **海里影视**（`com.ricebaby.video`）可以继续保留。首次使用新版需要重新输入访问口令或设置站点。旧版的收藏、观看进度和搜索记录不会自动迁移。
+
 | 首页 | 类型筛选 | 深色详情 |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/01-home.jpg" width="246" alt="浅色首页，手写字标、电影和剧集切换、推荐海报"> | <img src="docs/screenshots/09-filter.jpg" width="246" alt="搜索结果上方展开类型筛选，勾选类型并显示匹配数量"> | <img src="docs/screenshots/03-detail.jpg" width="246" alt="深色详情页，选中播放线路和剧集，下方显示播放按钮"> |
@@ -23,9 +25,20 @@
 
 1. 使用 **Android 8.0（API 26）及以上**的手机或平板，打开 [Releases](https://github.com/18haventgirl/RicebabyVideo-Android/releases)，在目标版本的 **Assets** 中下载 `.apk`。
 2. 首次启动时输入分享者提供的访问口令。已有兼容站点的用户可以点 **使用自己的站点地址**，填写名称和地址。
-3. 等待首页加载。内置站点和资源订阅会自动初始化，搜索结果会随各条线路的响应陆续出现。
+3. 等待首页加载。内置站点和资源订阅会自动初始化，搜索结果会随各条线路的响应陆续出现。如果首次设置被中断，重新打开后按提示完成设置即可。
 
-**更新前请保留旧版。** 收藏、搜索记录和观看进度都保存在当前设备。应用没有跨设备同步功能，卸载或清除应用数据会删除这些记录。只有包名和签名兼容的安装包才能覆盖升级，请先看对应版本的安装说明。
+记录只保存在对应应用的本机数据中。**如需查阅原记录，请保留旧版及其数据。** 卸载应用或清除数据会删除该应用的记录。以后更新 inthesea，请使用同包名、同签名的正式安装包。
+
+<details>
+<summary>核对安装包和发布签名</summary>
+
+M27 的 `.sha256` 文件记录了 APK 的 SHA-256。在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.27.0-M27.apk -Algorithm SHA256`，将结果与校验文件中的值比对。用 Android SDK 的 `apksigner verify --print-certs InTheSea-v0.27.0-M27.apk` 检查安装包时，M27 发布证书的 SHA-256 应为
+
+```text
+2D45524F74966834B129BE8E6DC7BE8C3F1CDE417C4EC0D3058852C977F61FAC
+```
+
+</details>
 
 ## 从找片到续播
 
@@ -87,14 +100,14 @@
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-调试包位于 `app/build/outputs/apk/debug/`。安装前请确认设备上是否已有同包名、不同签名的版本。
+调试包位于 `app/build/outputs/apk/debug/`。它与正式版使用相同的包名、不同的签名。建议使用单独的模拟器调试，以保留正式版的数据。
 
 ### 发布构建
 
 运行 `:app:assembleRelease :app:lintRelease`，产物位于 `app/build/outputs/apk/release/`。Release 默认启用 R8 和资源压缩。
 
 - 未配置签名时，Gradle 只生成未签名 APK。
-- 发布者在仓库外保管密钥库，并在根目录创建不入库的 `signing.properties`。所需字段见 [构建配置](app/build.gradle.kts)。
+- 将密钥库和 `signing.properties` 保存在仓库外，设置环境变量 `INTHESEA_SIGNING_PROPERTIES` 指向该配置文件的绝对路径。未设置变量时，Gradle 会尝试读取项目根目录下被 Git 忽略的 `signing.properties`。所需字段见[构建配置](app/build.gradle.kts)。
 - 发布前核对包名、版本码和证书。单独保存对应版本的 `app/build/outputs/mapping/release/mapping.txt`，供崩溃堆栈还原使用。
 - 请勿提交密钥、口令、签名配置或 APK。应用安装包通过 GitHub Releases 分发。
 

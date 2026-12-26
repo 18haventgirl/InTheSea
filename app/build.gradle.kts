@@ -8,11 +8,11 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
-// 签名密钥放在仓库之外，只在本地 signing.properties 里给出路径与口令；
-// 文件不存在时（他人 clone、CI）直接跳过，release 仍可构建为未签名包。
+// 发布者可将配置与密钥一同保存在仓库外。显式指定的路径无效时不要静默生成未签名包。
 val signingProps = Properties().apply {
-    val f = rootProject.file("signing.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+    val path = providers.environmentVariable("INTHESEA_SIGNING_PROPERTIES").orNull
+    val f = rootProject.file(path ?: "signing.properties")
+    if (path != null || f.isFile) f.inputStream().use { load(it) }
 }
 
 // 内置入口口令的 SHA-256（小写十六进制），只存摘要不存原文。
@@ -24,7 +24,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.ricebaby.video"
+        applicationId = "com.ricebaby.inthesea"
         minSdk = 26
         targetSdk = 37
         versionCode = 34

@@ -34,7 +34,7 @@ class SettingsRepository @Inject constructor(
         context.settingsDataStore.edit { prefs ->
             val current = SiteInstanceCodec.decodeInstances(prefs[KEY_INSTANCES].orEmpty())
             prefs[KEY_INSTANCES] = SiteInstanceCodec.encodeInstances(current + instance)
-            if (prefs[KEY_ACTIVE] == null) prefs[KEY_ACTIVE] = id
+            if (current.none { it.id == prefs[KEY_ACTIVE] }) prefs[KEY_ACTIVE] = id
         }
         return id
     }
@@ -60,7 +60,10 @@ class SettingsRepository @Inject constructor(
         var seeded = false
         context.settingsDataStore.edit { prefs ->
             val current = SiteInstanceCodec.decodeInstances(prefs[KEY_INSTANCES].orEmpty())
-            if (current.isNotEmpty()) return@edit
+            if (current.isNotEmpty()) {
+                if (current.none { it.id == prefs[KEY_ACTIVE] }) prefs[KEY_ACTIVE] = current.first().id
+                return@edit
+            }
             val instance = SiteInstance(SiteInstanceCodec.newId(), name, normalized)
             prefs[KEY_INSTANCES] = SiteInstanceCodec.encodeInstances(listOf(instance))
             prefs[KEY_ACTIVE] = instance.id

@@ -91,7 +91,7 @@ fun UnlockScreen(viewModel: UnlockViewModel) {
         BrandMark(size = 86.dp, corner = 27.dp)
         Spacer(Modifier.height(Dimens.lg))
         Text(
-            stringResource(R.string.app_name),
+            stringResource(R.string.site_name),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
