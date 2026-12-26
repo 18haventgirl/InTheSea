@@ -1,6 +1,6 @@
 # M28 线路测速、播放器与升级验证
 
-[正式版 v0.28.0-M28](https://github.com/18haventgirl/RicebabyVideo-Android/releases/tag/v0.28.0-M28) 对应代码提交 [baba1e3](https://github.com/18haventgirl/RicebabyVideo-Android/commit/baba1e3957615bb809d0f2eec376d2e17d1ff468)。本轮对照搜索耗时，在模拟器中逐帧检查从播放器返回详情的过程，并验证覆盖更新后的数据与登录状态。
+[正式版 v0.28.0-M28](https://github.com/18haventgirl/InTheSea/releases/tag/v0.28.0-M28) 对应代码提交 [baba1e3](https://github.com/18haventgirl/InTheSea/commit/baba1e3957615bb809d0f2eec376d2e17d1ff468)。本轮对照搜索耗时，在模拟器中逐帧检查从播放器返回详情的过程，并验证覆盖更新后的数据与登录状态。
 
 ## 搜索速度和线路筛选
 

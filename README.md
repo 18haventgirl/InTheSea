@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/18haventgirl/RicebabyVideo-Android/releases/download/v0.28.0-M28/InTheSea-v0.28.0-M28.apk"><strong>下载 M28 APK</strong></a>
-  · <a href="https://github.com/18haventgirl/RicebabyVideo-Android/releases/latest">最新发布</a>
+  <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.0-M28/InTheSea-v0.28.0-M28.apk"><strong>下载 M28 APK</strong></a>
+  · <a href="https://github.com/18haventgirl/InTheSea/releases/latest">最新发布</a>
   · <a href="#安装与更新">安装与更新</a>
   · <a href="#播放手势">播放手势</a>
   · <a href="#线路测速">线路测速</a>
@@ -29,7 +29,7 @@
 
 **从 M26 或更早版本更新**　旧版「海里影视」（`com.ricebaby.video`）和新版 inthesea（`com.ricebaby.inthesea`）可以共存。旧版的收藏、观看进度和搜索记录不会自动迁移。
 
-1. 使用 **Android 8.0（API 26）及以上**的手机或平板，打开 [Releases](https://github.com/18haventgirl/RicebabyVideo-Android/releases)，在目标版本的 **Assets** 中下载 `.apk`。
+1. 使用 **Android 8.0（API 26）及以上**的手机或平板，打开 [Releases](https://github.com/18haventgirl/InTheSea/releases)，在目标版本的 **Assets** 中下载 `.apk`。
 2. 首次启动时输入分享者提供的访问口令。已有兼容站点的用户可以点 **使用自己的站点地址**，填写名称和地址。
 3. 等待首页加载。内置站点和资源订阅会自动初始化，搜索结果会随各条线路的响应陆续出现。如果首次设置被中断，重新打开后按提示完成设置即可。
 
@@ -38,7 +38,7 @@
 <details>
 <summary>核对安装包和发布签名</summary>
 
-M28 的版本码为 **36**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/RicebabyVideo-Android/releases/download/v0.28.0-M28/InTheSea-v0.28.0-M28.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.0-M28.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
+M28 的版本码为 **36**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/InTheSea/releases/download/v0.28.0-M28/InTheSea-v0.28.0-M28.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.0-M28.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
 
 ```text
 71aa3cc16812d6c8df58617c085149618ab777691e16172ed69a42829b18cedf
