@@ -106,6 +106,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.util.Consumer
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -310,6 +313,8 @@ fun VideoPlayerScreen(
     DisposableEffect(fullscreen) {
         val window = activity?.window
         val previousWindowBg = window?.decorView?.background
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val previousBehavior = controller?.systemBarsBehavior
         if (fullscreen) {
             // 用 LANDSCAPE 而非 SENSOR_*/USER_*：关闭自动旋转时后两者会被系统降级为竖屏，
             // 点全屏没反应；LANDSCAPE 是硬性请求，任何旋转设置下都生效
@@ -318,10 +323,9 @@ fun VideoPlayerScreen(
             // 状态栏/摄像头一侧露出的是**窗口背景**（浅色主题下就是一条白边），decor 视图盖不住它
             window?.decorView?.setBackgroundColor(android.graphics.Color.BLACK)
             window?.setBackgroundDrawable(android.graphics.Color.BLACK.toDrawable())
-            window?.let {
-                androidx.core.view.WindowCompat.getInsetsController(it, it.decorView)
-                    .hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            }
+            // 旧版三键导航下，普通轻触会唤回系统栏并遮住右上角小窗和右下角退出按钮。
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
             // 还原成 PORTRAIT 而不是 UNSPECIFIED：关闭自动旋转时后者会保持当前（横屏）不转回来
@@ -329,10 +333,8 @@ fun VideoPlayerScreen(
             window?.setCutoutMode(extend = false)
             window?.decorView?.background = previousWindowBg
             if (previousWindowBg != null) window.setBackgroundDrawable(previousWindowBg)
-            window?.let {
-                androidx.core.view.WindowCompat.getInsetsController(it, it.decorView)
-                    .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            }
+            if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
+            controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
