@@ -3,15 +3,21 @@ package com.ricebaby.video.data.feed
 import com.ricebaby.video.data.douban.DoubanItem
 import com.ricebaby.video.data.douban.FEED_PAGE_SIZE
 
-data class ReplaceDecision(val items: List<DoubanItem>, val keptOld: Boolean, val failed: Boolean)
+data class ReplaceDecision(
+    val items: List<DoubanItem>,
+    val keptOld: Boolean,
+    val failed: Boolean,
+    val hasMore: Boolean = false,
+)
 
 data class FeedPage(
     val items: List<DoubanItem> = emptyList(),
     val start: Int = 0,
     val hasMore: Boolean = false,
+    val requestTag: String? = null,
 ) {
-    fun replace(decision: ReplaceDecision): FeedPage =
-        if (decision.keptOld) this else FeedPage(decision.items, hasMore = decision.items.size >= FEED_PAGE_SIZE)
+    fun replace(decision: ReplaceDecision, tag: String? = null): FeedPage =
+        if (decision.keptOld) this else FeedPage(decision.items, hasMore = decision.hasMore, requestTag = tag)
 
     /** 失败停在原页供重试。短页或整页重复时结束分页，不再反复请求同一批内容。 */
     fun append(fetched: List<DoubanItem>?): FeedPage {
@@ -19,7 +25,7 @@ data class FeedPage(
         val ids = items.mapTo(hashSetOf()) { it.id }
         val added = fetched.filter { it.id.isNotBlank() && ids.add(it.id) }
         if (added.isEmpty()) return copy(hasMore = false)
-        return FeedPage(items + added, start + FEED_PAGE_SIZE, fetched.size >= FEED_PAGE_SIZE)
+        return copy(items = items + added, start = start + FEED_PAGE_SIZE, hasMore = fetched.size >= FEED_PAGE_SIZE)
     }
 }
 
@@ -32,7 +38,11 @@ object FeedMergePolicy {
         return if (unique.size * 3 < minOf(old.size, FEED_PAGE_SIZE)) {
             ReplaceDecision(old, keptOld = true, failed = false)
         } else {
-            ReplaceDecision(unique, keptOld = false, failed = false)
+            // 服务端按原始条数翻页。去重后少一两条，并不表示没有下一页。
+            ReplaceDecision(
+                unique, keptOld = false, failed = false,
+                hasMore = fetched.size >= FEED_PAGE_SIZE && unique.isNotEmpty(),
+            )
         }
     }
 }

@@ -17,6 +17,24 @@ class FeedMergePolicyTest {
     }
 
     @Test
+    fun `第一页原始满页时去重后仍可继续翻页`() {
+        val raw = items(19) + items(1)
+        val page = FeedPage().replace(FeedMergePolicy.decideReplace(emptyList(), raw))
+        assertEquals(19, page.items.size)
+        assertTrue(page.hasMore)
+        assertEquals(20, page.append(items(40).takeLast(20)).start)
+    }
+
+    @Test
+    fun `推荐翻页时沿用原标签直到成功刷新`() {
+        val page = FeedPage(items(20), hasMore = true, requestTag = "热门")
+        val next = page.append(items(40).takeLast(20))
+        assertEquals("热门", next.requestTag)
+        assertEquals("热门", next.replace(FeedMergePolicy.decideReplace(next.items, null), "欧美").requestTag)
+        assertEquals("欧美", next.replace(FeedMergePolicy.decideReplace(next.items, items(20)), "欧美").requestTag)
+    }
+
+    @Test
     fun `保留旧内容时保留页码与下一页重试位置`() {
         val page = FeedPage(items(40), start = 20, hasMore = true)
         assertEquals(page, page.replace(FeedMergePolicy.decideReplace(page.items, items(3))))

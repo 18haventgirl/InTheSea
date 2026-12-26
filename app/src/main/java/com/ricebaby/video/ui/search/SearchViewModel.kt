@@ -133,7 +133,7 @@ class SearchViewModel @Inject constructor(
                         is SearchEvent.Videos -> {
                             val matches = withContext(Dispatchers.Default) { index.append(event.videos) }
                             if (matches != null) {
-                                transient.value = current.copy(matches = matches, phase = SearchPhase.Streaming)
+                                transient.value = transient.value.copy(matches = matches, phase = SearchPhase.Streaming)
                             }
                         }
                         is SearchEvent.Progress -> transient.value = current.copy(

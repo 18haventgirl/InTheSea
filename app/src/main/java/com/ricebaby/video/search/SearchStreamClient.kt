@@ -1,13 +1,15 @@
 package com.ricebaby.video.search
 
 import com.ricebaby.video.data.db.VideoSourceEntity
-import java.io.IOException
 import com.ricebaby.video.net.readResponse
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -105,7 +107,7 @@ class SearchStreamClient @Inject constructor(
             SearchEvent.Error("搜索连接中断")
         }
         send(terminal)
-    }
+    }.flowOn(Dispatchers.Default)
 
     private fun mapEvent(dto: SearchEventDto): SearchEvent? = when (dto.type) {
         "start" -> SearchEvent.Start(dto.totalSources)

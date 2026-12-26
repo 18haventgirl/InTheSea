@@ -41,6 +41,27 @@ class SearchIndexTest {
     }
 
     @Test
+    fun `多批检索的增量顺序和分类与全量计算一致`() {
+        val index = SearchIndex("海上", 2026)
+        val accumulated = linkedMapOf<String, VideoItem>()
+        repeat(73) { batch ->
+            val items = List(16) { i ->
+                val id = batch * 100 + i
+                video(id, batch * 139L % 970, listOf("电影", "剧集", "综艺")[i % 3], "src$batch")
+                    .copy(name = listOf("海上", "海上记", "夜晚的海上", "海上日出")[i % 4], year = "2026")
+            }
+            val result = requireNotNull(index.append(items))
+            items.forEach { accumulated["${it.source}:${it.vodId}"] = it }
+            val expected = accumulated.mapValues { (_, item) ->
+                Ranking.key(relevanceScore(item, "海上", 2026), item.latency)
+            }.entries.sortedBy { it.value }.map { it.key }
+            assertEquals(expected, result.videos.map { it.key })
+            val counts = accumulated.values.groupingBy { it.typeName }.eachCount()
+            assertEquals(counts, result.typeCounts.toMap())
+        }
+    }
+
+    @Test
     fun `同源同名的另一条结果不能替换点选影片`() {
         val selected = video(2, 20)
         val other = video(3, 10, source = "b")

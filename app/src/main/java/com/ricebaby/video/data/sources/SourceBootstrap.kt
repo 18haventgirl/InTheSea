@@ -8,9 +8,11 @@ import com.ricebaby.video.net.SiteClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class BootstrapState { Ready, NoSite, NoSubscription, Unreachable, NothingImported }
 
@@ -60,10 +62,12 @@ class SourceBootstrap @Inject constructor(
                     return Result(BootstrapState.Ready, detail, outcome.accepted, outcome.errors.size)
                 }
                 // 直连与站点代理都失败（首启又没网）时用安装包内置快照兜底，保证输完口令就能看
-                val snapshot = runCatching {
-                    context.assets.open(SNAPSHOT_ASSET).bufferedReader().use { it.readText() }
-                }.getOrNull()
-                val bundled = snapshot?.let { syncer.parseSources(it) }.orEmpty()
+                val bundled = withContext(Dispatchers.IO) {
+                    val snapshot = runCatching {
+                        context.assets.open(SNAPSHOT_ASSET).bufferedReader().use { it.readText() }
+                    }.getOrNull()
+                    snapshot?.let { syncer.parseSources(it) }.orEmpty()
+                }
                 if (bundled.isNotEmpty()) {
                     dao.upsertAll(bundled.map { it.copy(subscriptionUrl = "bundled") })
                     return Result(BootstrapState.Ready, detail = "使用内置资源清单", accepted = bundled.size)

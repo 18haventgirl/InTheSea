@@ -12,8 +12,13 @@ class RefreshNoticeTest {
     fun `同步或内容失败时给出原因并说明保留旧内容`() {
         assertEquals(
             "刷新失败：站点连不上，已保留上次内容",
-            RefreshNotice.compose("站点连不上", 73, decision(failed = true), 0),
+            RefreshNotice.compose("站点连不上", 73, decision(keptOld = true, failed = true), 0),
         )
+    }
+
+    @Test
+    fun `没有旧内容时不会声称已保留`() {
+        assertEquals("刷新失败：内容加载失败", RefreshNotice.compose(null, 0, decision(failed = true), 0))
     }
 
     @Test

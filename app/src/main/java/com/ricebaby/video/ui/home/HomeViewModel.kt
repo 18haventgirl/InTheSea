@@ -314,7 +314,12 @@ class HomeViewModel @Inject constructor(
     private suspend fun fetch(base: String, replace: Boolean, refresh: RefreshContext? = null) {
         val snapshot = internal.value
         val tag = snapshot.activeTag
-        val target = if (tag == RECOMMEND_LABEL) recommendation.first() ?: "热门" else tag
+        // 观看历史更新后「为你推荐」可能变成另一个标签。翻页沿用首屏的实际标签，刷新再重新计算。
+        val target = when {
+            !replace && snapshot.page.requestTag != null -> snapshot.page.requestTag
+            tag == RECOMMEND_LABEL -> recommendation.first() ?: "热门"
+            else -> tag
+        }
         val type = if (snapshot.isTv) "tv" else "movie"
         val pageStart = if (replace) 0 else snapshot.page.start + FEED_PAGE_SIZE
         val fetched = douban.recommend(base, target, type, pageStart)
@@ -338,7 +343,7 @@ class HomeViewModel @Inject constructor(
             else -> null
         }
         internal.value = internal.value.copy(
-            page = snapshot.page.replace(decision),
+            page = snapshot.page.replace(decision, target),
             loading = false,
             refreshing = false,
             error = when {
