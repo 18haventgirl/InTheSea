@@ -2,18 +2,17 @@ package com.ricebaby.video.ui.detail
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -24,12 +23,12 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,20 +41,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import coil3.compose.AsyncImage
 import com.ricebaby.video.ui.common.stripHtml
 import com.ricebaby.video.ui.components.EpisodeChipRow
 import com.ricebaby.video.ui.components.LineChipRow
 import com.ricebaby.video.ui.theme.Dimens
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.height
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.navigation.NavHostController
-import coil3.compose.AsyncImage
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
     navController: NavHostController,
@@ -164,11 +161,16 @@ fun DetailScreen(
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
 
-                uiState.error != null -> Text(
-                    uiState.error!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                uiState.error != null -> {
+                    Text(
+                        uiState.error.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    if (uiState.lines.isNotEmpty()) {
+                        TextButton(onClick = { viewModel.loadLine(uiState.activeLine) }) { Text("重试") }
+                    }
+                }
 
                 else -> {
                     val episodes = uiState.detail?.episodes.orEmpty()
@@ -177,7 +179,7 @@ fun DetailScreen(
                     } else {
                         Text("选集", style = MaterialTheme.typography.titleMedium)
                         EpisodeChipRow(
-                            episodes = episodes.map { it.name },
+                            episodes = remember(episodes) { episodes.map { it.name } },
                             selected = uiState.selectedEpisode,
                             onSelect = { viewModel.selectEpisode(it) },
                         )

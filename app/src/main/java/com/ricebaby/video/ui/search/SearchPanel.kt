@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -36,9 +39,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +54,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.ricebaby.video.ui.common.VideoCard
+import com.ricebaby.video.ui.components.CollapsibleChipRow
 import com.ricebaby.video.ui.components.EmptyState
 import com.ricebaby.video.ui.components.PosterSkeleton
 import com.ricebaby.video.ui.components.SelectChip
@@ -75,12 +77,12 @@ fun SearchPanel(
     val input = uiState.query
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var filtersExpanded by remember(input) { mutableStateOf(false) }
     val busy = uiState.phase in busyPhases
     val skeleton = if (busy && uiState.results.isEmpty()) rememberShimmerProgress() else null
 
     LaunchedEffect(uiState.message) {
-        uiState.message?.let { snackbarHostState.showSnackbar(it) }
+        // 无结果时下方已有持久提示。仅部分结果断流时另行告知。
+        if (uiState.results.isNotEmpty()) uiState.message?.let { snackbarHostState.showSnackbar(it) }
     }
     LaunchedEffect(Unit) {
         if (viewModel.isEditing) {
@@ -167,50 +169,41 @@ fun SearchPanel(
             }
         }
 
-        if (busy) {
-            val scanned = uiState.progress
-            SearchProgressBar(
-                fraction = scanned?.let { (done, total) -> if (total > 0) done.toFloat() / total else null },
-                caption = when {
-                    uiState.phase == SearchPhase.Preparing -> "正在准备资源…"
-                    scanned != null -> "正在检索 ${scanned.first}/${scanned.second} 个资源"
-                    else -> "正在检索…"
-                },
-                onCancel = viewModel::cancel,
-            )
-            VGap(Dimens.md)
-        }
+        Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
+            if (busy) {
+                val scanned = uiState.progress
+                SearchProgressBar(
+                    fraction = scanned?.let { (done, total) -> if (total > 0) done.toFloat() / total else null },
+                    caption = when {
+                        uiState.phase == SearchPhase.Preparing -> "正在准备资源…"
+                        scanned != null -> "正在检索 ${scanned.first}/${scanned.second} 个资源"
+                        else -> "正在检索…"
+                    },
+                    onCancel = viewModel::cancel,
+                )
+                VGap(Dimens.md)
+            }
 
-        if (!busy && uiState.typeCounts.isNotEmpty()) {
-            FlowRow(
-                maxLines = if (filtersExpanded) Int.MAX_VALUE else 2,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                itemVerticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = Dimens.screen).animateContentSize(tween(200)),
-            ) {
-                // 来源不再做胶囊：每张结果卡片自带资源名，重复一排只是占地方
-                FilterCaption("类型")
-                uiState.typeCounts.forEach { (name, count) ->
-                    FilterPill(text = "$name $count", selected = name in uiState.selectedTypes) {
-                        viewModel.toggleTypeFilter(name)
+            if (!busy && uiState.typeCounts.isNotEmpty()) {
+                CollapsibleChipRow(
+                    expandLabel = "展开全部筛选",
+                    modifier = Modifier.padding(horizontal = Dimens.screen)
+                        .heightIn(max = 216.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    // 来源不再做胶囊：每张结果卡片自带资源名，重复一排只是占地方
+                    FilterCaption("类型")
+                    uiState.typeCounts.forEach { (name, count) ->
+                        FilterPill(text = "$name $count", selected = name in uiState.selectedTypes) {
+                            viewModel.toggleTypeFilter(name)
+                        }
+                    }
+                    if (uiState.selectedTypes.isNotEmpty()) {
+                        FilterPill(text = "清除筛选", selected = false, onClick = viewModel::clearFilters)
                     }
                 }
-                if (uiState.selectedTypes.isNotEmpty()) {
-                    FilterPill(text = "清除筛选", selected = false, onClick = viewModel::clearFilters)
-                }
+                VGap(Dimens.md)
             }
-            Text(
-                if (filtersExpanded) "收起" else "展开全部筛选",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.sm)
-                    .clip(RoundedCornerShape(Dimens.sm))
-                    .clickable { filtersExpanded = !filtersExpanded }
-                    .padding(horizontal = Dimens.sm, vertical = 2.dp),
-            )
-            VGap(Dimens.md)
         }
 
         LazyVerticalGrid(
