@@ -1,6 +1,13 @@
 package com.ricebaby.video.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,11 +28,14 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
@@ -58,6 +68,7 @@ import androidx.navigation.NavHostController
 import com.ricebaby.video.ui.components.PosterItem
 import com.ricebaby.video.ui.components.PosterSkeleton
 import com.ricebaby.video.ui.components.SegmentedToggle
+import com.ricebaby.video.ui.components.rememberShimmerProgress
 import com.ricebaby.video.ui.components.shimmer
 import com.ricebaby.video.ui.components.SelectChip
 import com.ricebaby.video.ui.components.TagChipRow
@@ -83,8 +94,11 @@ fun HomeScreen(
             uiState.items.isNotEmpty() && last >= gridState.layoutInfo.totalItemsCount - 8
         }
     }
-    LaunchedEffect(nearEnd) {
-        if (nearEnd && uiState.canLoadMore) viewModel.loadMore()
+    LaunchedEffect(nearEnd, uiState.canLoadMore, searching) {
+        if (!searching && nearEnd && uiState.canLoadMore) viewModel.loadMore()
+    }
+    LaunchedEffect(uiState.isTv, uiState.activeTag) {
+        if (uiState.items.isEmpty()) gridState.scrollToItem(0)
     }
     LaunchedEffect(uiState.notice) {
         uiState.notice?.let {
@@ -93,24 +107,32 @@ fun HomeScreen(
         }
     }
 
-    BackHandler(enabled = searching) { searching = false }
+    val closeSearch = {
+        searchViewModel.cancel()
+        searching = false
+    }
+    BackHandler(enabled = searching, onBack = closeSearch)
 
     // 外层 AppRoot 的 Scaffold 已避让状态栏与底部导航；内层再算一次会顶出双倍留白
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background),
-        ) {
-            if (searching) {
+        AnimatedContent(
+            targetState = searching,
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            transitionSpec = {
+                val direction = if (targetState) 1 else -1
+                (fadeIn(tween(180)) + slideInVertically(tween(220)) { direction * it / 24 })
+                    .togetherWith(fadeOut(tween(110)) + slideOutVertically(tween(150)) { -direction * it / 32 })
+            },
+            label = "homeSearch",
+        ) { showSearch ->
+            if (showSearch) {
                 SearchPanel(
                     navController = navController,
                     snackbarHostState = snackbarHostState,
-                    onBack = { searching = false },
+                    onBack = closeSearch,
                     viewModel = searchViewModel,
                 )
             } else {
@@ -120,7 +142,6 @@ fun HomeScreen(
                     gridState = gridState,
                     onSearchEntryClick = { searching = true },
                     onPickTitle = { title ->
-                        searchViewModel.onQueryChange(title)
                         searchViewModel.submit(title)
                         searching = true
                     },
@@ -155,7 +176,7 @@ private fun BrowseFeed(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen),
         )
 
-        if (uiState.tags.isNotEmpty() || uiState.serverTags.isNotEmpty()) {
+        if (uiState.tags.isNotEmpty() || uiState.serverTags.isNotEmpty() || !uiState.loading) {
             TagChipRow(
                 tags = uiState.tags,
                 selected = uiState.activeTag,
@@ -182,57 +203,60 @@ private fun BrowseFeed(
             )
         }
 
-        var refreshing by remember { mutableStateOf(false) }
-        LaunchedEffect(uiState.loading) { if (!uiState.loading) refreshing = false }
+        val skeleton = if (uiState.items.isEmpty() && uiState.loading) rememberShimmerProgress() else null
         PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = {
-                refreshing = true
-                viewModel.refresh()
-            },
+            isRefreshing = uiState.refreshing,
+            onRefresh = viewModel::refresh,
             modifier = Modifier.fillMaxSize(),
         ) {
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Adaptive(Dimens.gridMin),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.md),
-            verticalArrangement = Arrangement.spacedBy(Dimens.md),
-            contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.scrollEnd),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (uiState.items.isEmpty() && uiState.loading) {
-                items((1..8).toList(), key = { "sk-$it" }) {
-                    PosterSkeleton(modifier = Modifier.animateItem())
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(Dimens.gridMin),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.md),
+                verticalArrangement = Arrangement.spacedBy(Dimens.md),
+                contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.scrollEnd),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (skeleton != null) {
+                    items(8, key = { "sk-$it" }, contentType = { "skeleton" }) {
+                        PosterSkeleton(skeleton, modifier = Modifier.animateItem(placementSpec = null))
+                    }
                 }
-            }
-            if (uiState.items.isEmpty() && !uiState.loading && uiState.error != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth().padding(top = Dimens.xxl),
-                    ) {
-                        Text(
-                            uiState.error!!,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(
-                            onClick = viewModel::retry,
-                            modifier = Modifier.padding(top = Dimens.sm),
-                        ) { Text("重试") }
+                items(uiState.items, key = { "poster-${it.id}" }) { item ->
+                    PosterItem(
+                        title = item.title,
+                        imageUrl = item.cover,
+                        modifier = Modifier.animateItem(),
+                        cornerBadge = item.rate.takeIf { it.isNotBlank() },
+                        onClick = { onPickTitle(item.title) },
+                    )
+                }
+                if (uiState.items.isNotEmpty() && uiState.loading && !uiState.refreshing) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                }
+                if (uiState.error != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth().padding(top = Dimens.xxl),
+                        ) {
+                            Text(
+                                uiState.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = viewModel::retry,
+                                modifier = Modifier.padding(top = Dimens.sm),
+                            ) { Text("重试") }
+                        }
                     }
                 }
             }
-            items(uiState.items, key = { it.id }) { item ->
-                PosterItem(
-                    title = item.title,
-                    imageUrl = item.cover,
-                    modifier = Modifier.animateItem(),
-                    cornerBadge = item.rate.takeIf { it.isNotBlank() },
-                    onClick = { onPickTitle(item.title) },
-                )
-            }
-        }
         }
     }
 }
@@ -240,6 +264,7 @@ private fun BrowseFeed(
 /** 标签还没落地时先占两行高度，避免首屏内容整体下移 */
 @Composable
 private fun TagRowSkeleton(modifier: Modifier = Modifier) {
+    val progress = rememberShimmerProgress()
     val widths = listOf(48.dp, 60.dp, 72.dp, 60.dp)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         repeat(2) {
@@ -248,7 +273,7 @@ private fun TagRowSkeleton(modifier: Modifier = Modifier) {
                     Box(
                         modifier = Modifier
                             .size(width = width, height = 32.dp)
-                            .shimmer(RoundedCornerShape(Dimens.pillCorner)),
+                            .shimmer(progress, RoundedCornerShape(Dimens.pillCorner)),
                     )
                 }
             }
@@ -257,7 +282,8 @@ private fun TagRowSkeleton(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SearchEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {    Row(
+private fun SearchEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Dimens.lg))
@@ -296,6 +322,7 @@ private fun TagManagerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = Dimens.lg)
                 .padding(bottom = Dimens.xxl),
         ) {

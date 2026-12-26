@@ -43,7 +43,7 @@ class SourceBootstrap @Inject constructor(
         // 旧版本导入过的成人源要就地清掉，否则它们一直躺在库里参与搜索
         val adult = dao.allOnce().filter { SourcePolicy.isAdult(it.name, it.baseUrl) }
         if (adult.isNotEmpty()) dao.deleteByIds(adult.map { it.id })
-        if (!force && dao.enabledOnce().isNotEmpty() &&
+        if (!force && dao.enabledCount() > 0 &&
             !SourceFreshness.isStale(dao.lastSyncedAt(), System.currentTimeMillis())
         ) {
             return Result(BootstrapState.Ready)
@@ -55,8 +55,9 @@ class SourceBootstrap @Inject constructor(
             is ProbeOutcome.Reachable -> {
                 if (probe.subscriptionSources.isBlank()) return Result(BootstrapState.NoSubscription)
                 val outcome = syncer.sync(probe.subscriptionSources, baseUrl)
-                if (dao.enabledOnce().isNotEmpty()) {
-                    return Result(BootstrapState.Ready, accepted = outcome.accepted, errors = outcome.errors.size)
+                if (dao.enabledCount() > 0) {
+                    val detail = if (outcome.accepted == 0 && outcome.errors.isNotEmpty()) "未能更新订阅，沿用已有清单" else null
+                    return Result(BootstrapState.Ready, detail, outcome.accepted, outcome.errors.size)
                 }
                 // 直连与站点代理都失败（首启又没网）时用安装包内置快照兜底，保证输完口令就能看
                 val snapshot = runCatching {
@@ -65,9 +66,9 @@ class SourceBootstrap @Inject constructor(
                 val bundled = snapshot?.let { syncer.parseSources(it) }.orEmpty()
                 if (bundled.isNotEmpty()) {
                     dao.upsertAll(bundled.map { it.copy(subscriptionUrl = "bundled") })
-                    return Result(BootstrapState.Ready, accepted = bundled.size)
+                    return Result(BootstrapState.Ready, detail = "使用内置资源清单", accepted = bundled.size)
                 }
-                Result(BootstrapState.NothingImported, outcome.errors.firstOrNull())
+                Result(BootstrapState.NothingImported, "没有可用的订阅资源")
             }
         }
     }

@@ -2,9 +2,12 @@ package com.ricebaby.video.search
 
 import com.ricebaby.video.data.db.VideoSourceEntity
 import java.io.IOException
-import java.util.concurrent.Executors
+import com.ricebaby.video.net.readResponse
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -46,12 +49,6 @@ private data class SearchEventDto(
     val message: String = "",
 )
 
-class SearchHandle internal constructor(private val call: okhttp3.Call) {
-    fun cancel() {
-        if (!call.isCanceled()) call.cancel()
-    }
-}
-
 @Singleton
 class SearchStreamClient @Inject constructor(
     private val http: OkHttpClient,
@@ -59,14 +56,12 @@ class SearchStreamClient @Inject constructor(
     // encodeDefaults：searchPath/detailPath 等空默认值字段也必须发给服务端
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val executor = Executors.newCachedThreadPool()
 
-    fun start(
+    fun events(
         baseUrl: String,
         query: String,
         sources: List<VideoSourceEntity>,
-        onEvent: (SearchEvent) -> Unit,
-    ): SearchHandle {
+    ): Flow<SearchEvent> = channelFlow {
         val payload = SearchRequestPayload(
             query = query,
             sources = sources.map {
@@ -85,33 +80,31 @@ class SearchStreamClient @Inject constructor(
             .header("Accept", "text/event-stream")
             .post(json.encodeToString(SearchRequestPayload.serializer(), payload).toRequestBody(jsonMedia))
             .build()
-        val call = http.newCall(request)
-        executor.execute {
-            try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        onEvent(SearchEvent.Error("服务返回 HTTP ${response.code}"))
-                        return@use
-                    }
-                    val source = response.body?.source() ?: return@use
-                    var line = source.readUtf8Line()
-                    while (line != null) {
-                        if (line.startsWith("data: ")) {
-                            try {
-                                val dto = json.decodeFromString<SearchEventDto>(line.substring(6))
-                                mapEvent(dto)?.let(onEvent)
-                            } catch (_: Exception) {
-                                // 坏行跳过：SSE 流不因单条解析失败中断
-                            }
-                        }
-                        line = source.readUtf8Line()
-                    }
+        // 只有服务端的 complete/error 才是正常终点。代理也可能在半途干净地关闭连接。
+        val terminal = try {
+            http.newCall(request).readResponse { response ->
+                if (!response.isSuccessful) {
+                    return@readResponse SearchEvent.Error("服务返回 HTTP ${response.code}")
                 }
-            } catch (_: IOException) {
-                if (!call.isCanceled()) onEvent(SearchEvent.Error("搜索连接中断"))
+                val source = response.body?.source()
+                while (source != null) {
+                    val line = source.readUtf8Line() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val dto = try {
+                        json.decodeFromString<SearchEventDto>(line.substring(5).trimStart())
+                    } catch (_: IllegalArgumentException) {
+                        continue // 跳过坏行，保留后续有效事件
+                    }
+                    val event = mapEvent(dto) ?: continue
+                    if (event is SearchEvent.Complete || event is SearchEvent.Error) return@readResponse event
+                    if (trySendBlocking(event).isFailure) break
+                }
+                SearchEvent.Error("搜索连接中断")
             }
+        } catch (_: IOException) {
+            SearchEvent.Error("搜索连接中断")
         }
-        return SearchHandle(call)
+        send(terminal)
     }
 
     private fun mapEvent(dto: SearchEventDto): SearchEvent? = when (dto.type) {

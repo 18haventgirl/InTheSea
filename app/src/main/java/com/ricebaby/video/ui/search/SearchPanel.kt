@@ -1,5 +1,8 @@
 package com.ricebaby.video.ui.search
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +56,7 @@ import com.ricebaby.video.ui.common.VideoCard
 import com.ricebaby.video.ui.components.EmptyState
 import com.ricebaby.video.ui.components.PosterSkeleton
 import com.ricebaby.video.ui.components.SelectChip
+import com.ricebaby.video.ui.components.rememberShimmerProgress
 import com.ricebaby.video.ui.theme.Dimens
 
 /** 准备与检索期间都算「在忙」，别在这一段露出空态 */
@@ -71,14 +75,18 @@ fun SearchPanel(
     val input = uiState.query
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var filtersExpanded by remember { mutableStateOf(false) }
+    var filtersExpanded by remember(input) { mutableStateOf(false) }
+    val busy = uiState.phase in busyPhases
+    val skeleton = if (busy && uiState.results.isEmpty()) rememberShimmerProgress() else null
 
     LaunchedEffect(uiState.message) {
         uiState.message?.let { snackbarHostState.showSnackbar(it) }
     }
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-        keyboard?.show()
+        if (viewModel.isEditing) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -101,8 +109,9 @@ fun SearchPanel(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                keyboard?.hide()
                                 viewModel.onQueryChange("")
+                                focusRequester.requestFocus()
+                                keyboard?.show()
                             },
                         ) {
                             Icon(Icons.Outlined.Close, contentDescription = "清空")
@@ -151,14 +160,14 @@ fun SearchPanel(
             ) {
                 uiState.history.forEach { item ->
                     SelectChip(label = item, selected = false) {
-                        viewModel.onQueryChange(item)
+                        keyboard?.hide()
                         viewModel.submit(item)
                     }
                 }
             }
         }
 
-        if (uiState.phase in busyPhases) {
+        if (busy) {
             val scanned = uiState.progress
             SearchProgressBar(
                 fraction = scanned?.let { (done, total) -> if (total > 0) done.toFloat() / total else null },
@@ -172,13 +181,13 @@ fun SearchPanel(
             VGap(Dimens.md)
         }
 
-        if (uiState.phase !in busyPhases && uiState.typeCounts.isNotEmpty()) {
+        if (!busy && uiState.typeCounts.isNotEmpty()) {
             FlowRow(
                 maxLines = if (filtersExpanded) Int.MAX_VALUE else 2,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                 verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 itemVerticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = Dimens.screen),
+                modifier = Modifier.padding(horizontal = Dimens.screen).animateContentSize(tween(200)),
             ) {
                 // 来源不再做胶囊：每张结果卡片自带资源名，重复一排只是占地方
                 FilterCaption("类型")
@@ -211,13 +220,13 @@ fun SearchPanel(
             contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.scrollEnd),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (uiState.results.isEmpty() && uiState.phase in busyPhases) {
-                items((1..6).toList(), key = { "sk-$it" }) {
-                    PosterSkeleton(modifier = Modifier.animateItem())
+            if (skeleton != null) {
+                items(6, key = { "sk-$it" }, contentType = { "skeleton" }) {
+                    PosterSkeleton(skeleton, modifier = Modifier.animateItem(placementSpec = null))
                 }
             }
             // 空态与错误态要留在页面上，不能只靠一闪而过的提示条
-            if (uiState.results.isEmpty() && uiState.phase !in busyPhases && uiState.query.isNotBlank()) {
+            if (uiState.results.isEmpty() && !busy && uiState.phase != SearchPhase.Idle) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(uiState.message ?: "没有找到相关影片")
                 }
@@ -225,6 +234,11 @@ fun SearchPanel(
             items(uiState.results, key = { it.key }) { scored ->
                 VideoCard(
                     video = scored.item,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(150),
+                        placementSpec = if (busy) null else tween(200),
+                        fadeOutSpec = tween(100),
+                    ),
                     isFavorite = scored.key in uiState.favoriteKeys,
                     onClick = {
                         val key = viewModel.handOffToDetail(scored)
@@ -263,8 +277,13 @@ private fun SearchProgressBar(fraction: Float?, caption: String, onCancel: () ->
                 gapSize = 0.dp,
             )
         } else {
+            val progress by animateFloatAsState(
+                targetValue = fraction.coerceIn(0f, 1f),
+                animationSpec = tween(180),
+                label = "searchProgress",
+            )
             LinearProgressIndicator(
-                progress = { fraction },
+                progress = { progress },
                 modifier = barModifier,
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,

@@ -1,5 +1,7 @@
 package com.ricebaby.video.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ricebaby.video.ui.theme.Dimens
 
@@ -58,7 +59,7 @@ fun LineChipRow(
             maxLines = if (expanded) Int.MAX_VALUE else 2,
             horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
             verticalArrangement = Arrangement.spacedBy(ChipVerticalGap),
-            modifier = Modifier.onSizeChanged {
+            modifier = Modifier.animateContentSize(tween(200)).onSizeChanged {
                 visibleRows = ((it.height + gapPx) / (chipPx + gapPx)).coerceAtLeast(1)
             },
         ) {
