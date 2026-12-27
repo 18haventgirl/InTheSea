@@ -6,7 +6,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 
-// 标题用均衡换行，让中英文片名在不同列宽的网格中尽量避免单字落行。
+// 片名优先用足首行宽度，保留系统的标点和单词断行规则。
 val AppTypography = Typography(
     headlineMedium = TextStyle(
         fontWeight = FontWeight.Bold,
@@ -15,7 +15,7 @@ val AppTypography = Typography(
         letterSpacing = (-0.4).sp,
     ),
     titleLarge = TextStyle(
-        lineBreak = LineBreak.Heading,
+        lineBreak = LineBreak.Simple,
         fontWeight = FontWeight.SemiBold,
         fontSize = 21.sp,
         lineHeight = 28.sp,
@@ -27,7 +27,7 @@ val AppTypography = Typography(
         letterSpacing = 0.1.sp,
     ),
     titleSmall = TextStyle(
-        lineBreak = LineBreak.Heading,
+        lineBreak = LineBreak.Simple,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 21.sp,

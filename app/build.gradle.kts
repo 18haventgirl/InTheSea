@@ -27,8 +27,8 @@ android {
         applicationId = "com.ricebaby.inthesea"
         minSdk = 26
         targetSdk = 37
-        versionCode = 39
-        versionName = "0.28.3-M28d"
+        versionCode = 40
+        versionName = "0.28.4-M28e"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 站点地址内置在安装包里，新用户不必再手输；口令只存摘要，原文不进仓库。

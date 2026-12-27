@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -35,6 +37,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,18 +153,26 @@ private fun AppShell(navController: NavHostController) {
     var playerFullscreen by rememberSaveable { mutableStateOf(false) }
     val playing = entry?.isPlayer() == true
     val immersive = playerFullscreen && playing
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // 系统栏和刘海由外层避让。键盘只压缩搜索内容，不改变导航和转场容器的高度。
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
     Scaffold(
-        modifier = (if (immersive) Modifier else Modifier.safeDrawingPadding()).guardNavigationTouches {
+        modifier = (if (immersive) Modifier else Modifier.systemBarsPadding().displayCutoutPadding()).guardNavigationTouches {
             navController.currentBackStackEntry?.lifecycle?.currentState != Lifecycle.State.RESUMED
         },
         containerColor = if (immersive) Color.Black else Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!playing && !keyboardOpen) {
-                // 先为详情预留底栏高度，避免返回栈已变化、播放器还在屏幕上时提前绘制浮栏。
-                Box(Modifier.drawWithContent {
+            if (!playing) {
+                // 键盘出现时保留底栏实测占位，但不放置按钮，避免动画期间跳高或误触。
+                Box(Modifier.layout { measurable, constraints ->
+                    val dock = measurable.measure(constraints)
+                    layout(dock.width, dock.height) {
+                        if (ime.getBottom(density) == 0) dock.placeRelative(0, 0)
+                    }
+                }.drawWithContent {
+                    // 播放器仍在退场时，详情只预留底栏高度。
                     if (visibleEntries.none { it.isPlayer() }) drawContent()
                 }) {
                     NavigationDock(activeTab(currentRoute, parent)) { onTab(entry, it) }
@@ -172,7 +183,7 @@ private fun AppShell(navController: NavHostController) {
         // 所有页面共用浮栏的实际高度，底部的透明边缘也不会点到背后的海报。
         NavHost(
             navController = navController,
-            modifier = Modifier.padding(innerPadding).clipToBounds(),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).clipToBounds(),
             startDestination = "home",
             enterTransition = { motion().enter },
             exitTransition = { motion().exit },

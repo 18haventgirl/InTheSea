@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Star
@@ -126,6 +127,8 @@ import androidx.media3.exoplayer.video.MediaCodecVideoDecoderException
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.navigation.NavHostController
+import com.ricebaby.video.player.cast.CastControls
+import com.ricebaby.video.player.cast.CastPicker
 import com.ricebaby.video.ui.acceptsInputFrom
 import com.ricebaby.video.ui.components.AppCard
 import com.ricebaby.video.ui.components.EpisodeChipRow
@@ -169,6 +172,9 @@ fun VideoPlayerScreen(
 ) {
     val owner = LocalLifecycleOwner.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val remote by viewModel.cast.state.collectAsStateWithLifecycle()
+    val casting = remote != null
+    var choosingDevice by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = context.findActivity()
 
@@ -206,6 +212,7 @@ fun VideoPlayerScreen(
     val output = remember(player) { PlayerOutput() }
 
     fun captureProgress() {
+        if (viewModel.cast.state.value != null) return
         val token = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
         viewModel.updateProgress(token, player.currentPosition, player.duration)
         viewModel.persistProgress()
@@ -273,7 +280,10 @@ fun VideoPlayerScreen(
         }
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.cast.visible(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.cast.visible(false)
+        if (viewModel.cast.state.value != null) viewModel.persistProgress()
         if (activity?.isInPictureInPictureMode != true) player.pause()
     }
 
@@ -293,7 +303,7 @@ fun VideoPlayerScreen(
     }
 
     // 用媒体编号隔离进度、看门狗和延迟换线，避免上一集的回调污染下一集。
-    LaunchedEffect(state.streamUrl, state.playbackToken) {
+    LaunchedEffect(state.streamUrl, state.playbackToken, casting) {
         val token = state.playbackToken
         val url = state.streamUrl
         playbackError = null
@@ -301,7 +311,8 @@ fun VideoPlayerScreen(
         seeking = false
         positionMs = 0L
         durationMs = 0L
-        if (url == null) {
+        if (url == null || casting) {
+            decoderRetry = null
             player.stop()
             player.clearMediaItems()
             return@LaunchedEffect
@@ -313,8 +324,10 @@ fun VideoPlayerScreen(
             .build()
         player.setMediaItem(item, state.resumePositionMs)
         player.prepare()
-        if (state.resumePositionMs > 1000) toast = "已从上次位置继续播放"
-        player.playWhenReady = true
+        player.playWhenReady = viewModel.shouldAutoPlay(token)
+        if (state.resumePositionMs > 1000) {
+            toast = if (player.playWhenReady) "已从上次位置继续播放" else "已同步进度，当前已暂停"
+        }
 
         val tracker = StallTracker()
         var lastPersistAt = SystemClock.elapsedRealtime()
@@ -354,8 +367,8 @@ fun VideoPlayerScreen(
     val failure = state.error ?: playbackError?.let {
         if (hasNextLine) "${it.label}，正在尝试下一条线路…" else "${it.label}，暂未找到其他线路"
     }
-    LaunchedEffect(playbackError, state.playbackToken, state.loading) {
-        if (playbackError == null || state.loading || state.streamUrl == null) return@LaunchedEffect
+    LaunchedEffect(playbackError, state.playbackToken, state.loading, casting) {
+        if (casting || playbackError == null || state.loading || state.streamUrl == null) return@LaunchedEffect
         val token = state.playbackToken
         val position = player.currentPosition
         delay(1200)
@@ -370,8 +383,8 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, isPlaying, speedMenuOpen, seeking, gestureActive) {
-        if (controlsVisible && isPlaying && !speedMenuOpen && !seeking && !gestureActive) {
+    LaunchedEffect(controlsVisible, isPlaying, speedMenuOpen, seeking, gestureActive, choosingDevice) {
+        if (controlsVisible && isPlaying && !speedMenuOpen && !seeking && !gestureActive && !choosingDevice) {
             delay(3500)
             controlsVisible = false
         }
@@ -441,6 +454,23 @@ fun VideoPlayerScreen(
             false
         }
         if (entered) fullscreen = false else toast = "暂时无法开启小窗，请检查系统设置"
+    }
+
+    remote?.let {
+        CastControls(it, state, viewModel.cast, viewModel::selectEpisode, viewModel::toggleFavorite)
+        return
+    }
+    if (choosingDevice) {
+        CastPicker(viewModel.dlna, onDismiss = { choosingDevice = false }) { device ->
+            choosingDevice = false
+            if (state.streamUrl != null && player.currentMediaItem?.mediaId == state.playbackToken.toString()) {
+                fullscreen = false
+                controlsVisible = true
+                player.pause()
+                val start = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
+                viewModel.castTo(device, start, player.duration)
+            } else toast = "正在更换线路，请稍后再试"
+        }
     }
 
     // 竖屏时进度条在画面中线下方，为暂停键和手势反馈保留独立区域。
@@ -727,6 +757,12 @@ fun VideoPlayerScreen(
                         tint = if (state.isFavorite) PosterGold else Color.White,
                     )
                     ControlButton(
+                        onClick = { choosingDevice = true },
+                        contentDescription = "投屏",
+                        enabled = state.streamUrl != null,
+                        icon = Icons.Outlined.Cast,
+                    )
+                    ControlButton(
                         onClick = { enterPip() },
                         contentDescription = "小窗",
                         icon = Icons.Outlined.PictureInPictureAlt,
@@ -1002,13 +1038,15 @@ private fun android.view.Window.setCutoutMode(extend: Boolean) {
  * 拖动过程中只回调预览位置，松手才真正 seek。
  */
 @Composable
-private fun SeekBar(
+internal fun SeekBar(
     fraction: Float,
     expanded: Boolean,
     modifier: Modifier = Modifier,
     onDrag: (Float) -> Unit,
     onCommit: (Float) -> Unit,
     onCancel: () -> Unit,
+    enabled: Boolean = true,
+    trackColor: Color = Color.White.copy(alpha = 0.30f),
 ) {
     val drag by rememberUpdatedState(onDrag)
     val commit by rememberUpdatedState(onCommit)
@@ -1024,9 +1062,10 @@ private fun SeekBar(
         modifier = modifier.height(42.dp)
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                setProgress { commit(it.coerceIn(0f, 1f)); true }
+                if (enabled) setProgress { commit(it.coerceIn(0f, 1f)); true }
             }
-            .pointerInput(Unit) {
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 var last: Float? = null
                 detectHorizontalDragGestures(
                     onDragStart = { last = null },
@@ -1038,7 +1077,8 @@ private fun SeekBar(
                     drag(target)
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
                     val target = SeekBarMath.fractionAt(offset.x, size.width.toFloat(), inset.toPx())
                     drag(target)
@@ -1051,7 +1091,7 @@ private fun SeekBar(
         val start = Offset(margin, center.y)
         val end = Offset(size.width - margin, center.y)
         val thumb = Offset(x, center.y)
-        drawLine(Color.White.copy(alpha = 0.30f), start, end, trackHeight.toPx(), StrokeCap.Round)
+        drawLine(trackColor, start, end, trackHeight.toPx(), StrokeCap.Round)
         drawLine(progressBrush, start, thumb, trackHeight.toPx(), StrokeCap.Round)
         drawCircle(Color.Black.copy(alpha = 0.16f), thumbRadius.toPx() + 1.dp.toPx(), thumb)
         drawCircle(Color.White, thumbRadius.toPx(), thumb)

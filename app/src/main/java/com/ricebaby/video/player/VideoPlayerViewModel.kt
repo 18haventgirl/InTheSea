@@ -13,6 +13,10 @@ import com.ricebaby.video.data.settings.SettingsRepository
 import com.ricebaby.video.net.DetailClient
 import com.ricebaby.video.net.DetailOutcome
 import com.ricebaby.video.net.Episode
+import com.ricebaby.video.player.cast.CastMedia
+import com.ricebaby.video.player.cast.CastSession
+import com.ricebaby.video.player.cast.DlnaClient
+import com.ricebaby.video.player.cast.Renderer
 import com.ricebaby.video.search.VideoItem
 import com.ricebaby.video.ui.detail.DetailRegistry
 import com.ricebaby.video.ui.detail.PlayingLine
@@ -66,6 +70,7 @@ class VideoPlayerViewModel @Inject constructor(
     private val history: PlaybackHistory,
     private val favoriteDao: FavoriteDao,
     private val playerFactory: PlayerFactory,
+    internal val dlna: DlnaClient,
 ) : ViewModel() {
 
     private val key: String = savedStateHandle.get<String>("vid").orEmpty()
@@ -82,9 +87,52 @@ class VideoPlayerViewModel @Inject constructor(
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
-    /** ExoPlayer 侧周期性回写，退出/暂停时落库 */
+    /** 本机与电视共用进度，切集、退出和暂停时落库。 */
     private var latestPositionMs = 0L
     private var latestDurationMs = 0L
+    private var remoteSavedAt = 0L
+    private var pausedOnReturn: Long? = null
+
+    internal val cast = CastSession(
+        viewModelScope, dlna.transport,
+        progress = { media ->
+            onPlaybackStarted(media.token)
+            updateProgress(media.token, media.positionMs, media.durationMs)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - remoteSavedAt >= 10_000) {
+                persistProgress()
+                remoteSavedAt = now
+            }
+        },
+        resumeLocal = { media, autoPlay ->
+            if (media.token == state.value.playbackToken) {
+                updateProgress(media.token, media.positionMs, media.durationMs)
+                persistProgress()
+                pausedOnReturn = if (autoPlay) null else media.token
+                _state.value = state.value.copy(resumePositionMs = media.positionMs)
+            }
+        },
+    )
+
+    internal fun shouldAutoPlay(token: Long): Boolean {
+        val paused = token == pausedOnReturn
+        pausedOnReturn = null
+        return !paused
+    }
+
+    internal fun castTo(device: Renderer, positionMs: Long, durationMs: Long) {
+        val current = state.value
+        val uri = current.streamUrl ?: return
+        val episode = current.episodes.getOrNull(current.selectedEpisode)?.name
+        val title = listOfNotNull(current.title, episode).joinToString(" · ")
+        cast.start(
+            device,
+            CastMedia(
+                current.playbackToken, title, uri, current.streamMimeType,
+                positionMs.coerceAtLeast(0), durationMs.coerceAtLeast(0),
+            ),
+        )
+    }
 
     /** 载入线路时缓存，切集时复用，避免 UI 线程再取 Flow */
     private var activeBaseUrl: String? = null
@@ -202,6 +250,8 @@ class VideoPlayerViewModel @Inject constructor(
     }
 
     fun selectEpisode(index: Int) {
+        val remote = cast.state.value
+        if (remote?.busy == true) return
         val ep = _state.value.episodes.getOrNull(index)?.url ?: return
         val base = activeBaseUrl ?: return
         persistProgress()
@@ -214,6 +264,7 @@ class VideoPlayerViewModel @Inject constructor(
             resumePositionMs = 0,
             playbackToken = _state.value.playbackToken + 1,
         )
+        if (remote != null) castTo(remote.device, 0, 0)
     }
 
     fun switchToNextLine(token: Long) {

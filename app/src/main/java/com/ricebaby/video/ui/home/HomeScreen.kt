@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -153,7 +154,7 @@ fun HomeScreen(
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState, Modifier.imePadding()) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
         // 首页搜索入口与提交键在小屏上位置重叠，连点不能在转场中再次提交。
@@ -166,7 +167,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding).then(guard),
             transitionSpec = {
                 val motion = if (targetState) NavigationMotion.Search else NavigationMotion.SearchBack
-                motion.enter togetherWith motion.exit
+                (motion.enter togetherWith motion.exit).using(null)
             },
         ) { showSearch ->
             if (showSearch) {

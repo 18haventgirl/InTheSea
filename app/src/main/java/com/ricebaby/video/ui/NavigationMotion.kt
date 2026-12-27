@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.IntOffset
 
@@ -22,8 +21,8 @@ internal enum class NavigationMotion(val enter: EnterTransition, val exit: ExitT
     FromRight(1),
     FromLeft(-1),
     // 搜索和底栏切换只让新页面短距离入场，避免透明背景上同时读到两套文字。
-    Search(arrive + slideInVertically(tween(190)) { it / 50 }, hideOnExit),
-    SearchBack(arrive + slideInVertically(tween(190)) { -it / 50 }, hideOnExit),
+    Search(arrive + slideInHorizontally(tween(170)) { it / 48 }, hideOnExit),
+    SearchBack(arrive + slideInHorizontally(tween(170)) { -it / 48 }, hideOnExit),
     Tab(arrive + slideInHorizontally(tween(200)) { it / 24 }, hideOnExit),
     TabBack(arrive + slideInHorizontally(tween(200)) { -it / 24 }, hideOnExit),
     TabGesture(-1);

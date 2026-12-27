@@ -192,14 +192,14 @@ fun PosterItem(
             title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(start = 1.dp, top = Dimens.xs, end = 1.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs),
         )
         if (!subtitle.isNullOrBlank()) {
             Text(
                 subtitle, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (LocalDensity.current.fontScale > 1.3f) 3 else 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(start = 1.dp, top = 2.dp, end = 1.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }
     }

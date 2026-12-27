@@ -1,8 +1,10 @@
 package com.ricebaby.video.ui.components
 
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.ricebaby.video.ui.home.featureSpan
+import com.ricebaby.video.ui.theme.AppTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +39,13 @@ class PosterGridTest {
         assertEquals(2, columns(320, 2f))
         assertEquals(4, columns(686, 2f, 1.75f))
         assertEquals(3, columns(360, .85f))
+    }
+
+    @Test
+    fun posterAndFeatureTitlesUseTheFirstLineBeforeWrapping() {
+        // 均衡断行会把窄卡片中本可留在首行的片名提前挪到下一行。
+        assertEquals(LineBreak.Simple, AppTypography.titleSmall.lineBreak)
+        assertEquals(LineBreak.Simple, AppTypography.titleLarge.lineBreak)
     }
 
     @Test

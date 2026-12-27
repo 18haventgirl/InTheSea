@@ -5,30 +5,31 @@
 <h1 align="center">inthesea · 海里影视 Android 客户端</h1>
 
 <p align="center">
-  从海报或关键词找片，按响应速度选线路，接着上次的进度看。
+  从海报或关键词找片，按响应速度选线路，在手机和电视之间接着看。
 </p>
 
 <p align="center">
-  <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.3-M28d/InTheSea-v0.28.3-M28d.apk"><strong>下载 M28d APK</strong></a>
-  · <a href="https://github.com/18haventgirl/InTheSea/releases/tag/v0.28.3-M28d">版本说明</a>
-  · <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.3-M28d/InTheSea-v0.28.3-M28d.apk.sha256">SHA-256 校验文件</a>
+  <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.4-M28e/InTheSea-v0.28.4-M28e.apk"><strong>下载 M28e APK</strong></a>
+  · <a href="https://github.com/18haventgirl/InTheSea/releases/tag/v0.28.4-M28e">版本说明</a>
+  · <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.4-M28e/InTheSea-v0.28.4-M28e.apk.sha256">SHA-256 校验文件</a>
   · <a href="#安装与更新">安装与更新</a>
+  · <a href="#局域网投屏">局域网投屏</a>
   · <a href="#播放手势">播放手势</a>
   · <a href="#线路测速">线路测速</a>
   · <a href="#本地构建">本地构建</a>
 </p>
 
-> **M28d · 修复「为你推荐」空白和搜索结果残留**　电影和剧集分别匹配站点分类。点首页放大镜，输入框留空，可以直接输入新关键词。从详情返回时，原来的搜索结果、筛选和滚动位置都还在。
+> **M28e · 把正在看的视频投到电视**　点播放器右上角的投屏图标，选择同一网络下的 DLNA 设备。手机可以遥控播放、调整进度和选集。这一版也修复了打开搜索时页面上跳的问题，为长片名留出更多横向空间。
 
-| 剧集推荐 | 首页点放大镜 | 从详情返回搜索 |
+| 首页片名 | 选择投屏设备 | 手机遥控 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/16-m28d-recommend.png" width="246" alt="剧集页选中为你推荐，显示本次推荐的海报与片名"> | <img src="docs/screenshots/17-m28d-new-search.png" width="246" alt="首页打开搜索，输入框为空，下面保留可点击的搜索历史"> | <img src="docs/screenshots/18-m28d-results.png" width="246" alt="详情返回后，原来的搜索词、筛选条件和浏览位置仍然保留"> |
+| <img src="docs/screenshots/19-m28e-home.png" width="246" alt="首页把查找片源移到评分旁，为片名留出一整行"> | <img src="docs/screenshots/20-m28e-devices.png" width="246" alt="选择投屏设备面板列出可用的模拟电视和手动输入 IP 的入口"> | <img src="docs/screenshots/21-m28e-remote.png" width="246" alt="投屏遥控页显示电视播放进度、暂停、快进快退和选集按钮"> |
 
-截图来自 Android 16 模拟器。推荐页使用独立测试包和测试观看记录，两个搜索页面来自 M28d 正式签名包。片单和线路响应时间随站点及网络变化。[查看 M28d 验证记录](docs/M28d-validation.md)
+截图来自 Android 16 和 17 模拟器。投屏演示使用模拟接收端和本地生成的静音测试片。[查看 M28e 验证记录](docs/M28e-validation.md)
 
 ## 安装与更新
 
-**从 M28、M28b 或 M28c 更新**　直接安装 M28d，无需卸载。包名、签名、权限和访问口令保持不变，原有站点、待看和历史记录会保留。
+**从 M28 至 M28d 更新**　直接安装 M28e，无需卸载。包名、签名和访问口令保持不变，原有站点、待看和历史记录会保留。Android 17 及以上首次使用投屏时，可在投屏面板中授权访问本地网络。
 
 **从 M27 更新**　可直接覆盖安装。内置站点自 M28 起更换了访问口令，更新后请使用分享者提供的新口令验证。使用自建站点的用户继续沿用原配置。
 
@@ -43,17 +44,35 @@
 <details>
 <summary>核对安装包和发布签名</summary>
 
-M28d 的版本名为 `0.28.3-M28d`，版本码为 **39**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/InTheSea/releases/download/v0.28.3-M28d/InTheSea-v0.28.3-M28d.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.3-M28d.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
+M28e 的版本名为 `0.28.4-M28e`，版本码为 **40**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/InTheSea/releases/download/v0.28.4-M28e/InTheSea-v0.28.4-M28e.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.4-M28e.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
 
 ```text
-afb61883b80b5662f06f43ffff8983e3bf75e5f4b77c6c254569316f162c6c76
+99b66c17c16ccfbf155b756779195fd2587b87c75b2ccc15e3bb974c21a8c0e3
 ```
 
-使用 Android SDK 的 `apksigner verify --print-certs InTheSea-v0.28.3-M28d.apk` 检查签名。M27、M28、M28b、M28c 和 M28d 使用相同的发布证书，证书的 SHA-256 应为
+使用 Android SDK 的 `apksigner verify --print-certs InTheSea-v0.28.4-M28e.apk` 检查签名。M27 至 M28e 使用相同的发布证书，证书的 SHA-256 应为
 
 ```text
 2D45524F74966834B129BE8E6DC7BE8C3F1CDE417C4EC0D3058852C977F61FAC
 ```
+
+</details>
+
+## 局域网投屏
+
+1. 让手机和电视或机顶盒连接同一局域网，在电视上开启 **DLNA 媒体接收**。电视也可以通过网线连接同一路由器。
+2. 在手机上播放视频，轻点画面，点右上角的 **投屏**。在 Android 17 及以上，点 **允许访问本地网络** 后按系统提示授权。不授权也可以继续在手机上播放。
+3. 核对设备名称和 IP，选择自己的电视。手机会把当前视频地址发送给所选设备，电视自行取流。请只选择可信设备。
+4. 在 **投屏遥控** 中暂停、继续、快进或快退 10 秒，也可以拖动进度条或切换集数。点 **结束投屏，返回手机**，手机会按电视最近回报的进度接着播。电视暂停时切回，手机也保持暂停。
+
+<details>
+<summary>找不到电视、无法播放或连接中断怎么办？</summary>
+
+- **找不到设备**　确认电视支持 DLNA，手机与电视在同一 IPv4 网段，路由器允许设备互相访问。点刷新，或点 **手动输入电视 IP**，也可以填写电视提供的 HTTP 设备描述地址。仅支持 AirPlay 或 Chromecast 的设备无法通过本功能连接。
+- **电视无法播放或调整进度**　电视要能直接访问视频地址，并支持对应的视频格式和编码。部分设备只支持从头播放或不支持拖动进度。可以切回手机，在详情页选择其他线路后重试。
+- **连接中断**　重新连接电视所在的网络，点 **重试停止**。如果选择 **仅断开，手机保持暂停**，请在电视上确认是否还在播放，并按需手动停止。
+
+只在打开设备选择面板时查找电视。手机应用退到后台后暂停查询电视状态，回到前台后恢复。投屏无需录制手机屏幕。
 
 </details>
 
@@ -91,6 +110,10 @@ afb61883b80b5662f06f43ffff8983e3bf75e5f4b77c6c254569316f162c6c76
 <details>
 <summary>查看更多界面</summary>
 
+| 剧集推荐 | 首页点放大镜 | 从详情返回搜索 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/16-m28d-recommend.png" width="246" alt="剧集页选中为你推荐，显示本次推荐的海报与片名"> | <img src="docs/screenshots/17-m28d-new-search.png" width="246" alt="首页打开搜索，输入框为空，下面保留可点击的搜索历史"> | <img src="docs/screenshots/18-m28d-results.png" width="246" alt="详情返回后，原来的搜索词、筛选条件和浏览位置仍然保留"> |
+
 | 电影首页 | 线路测速 | 详情选线 |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/13-m28c-home.png" width="246" alt="电影首页的影片海报和标签栏"> | <img src="docs/screenshots/14-m28c-search.png" width="246" alt="海报角标显示线路实测延迟或测速中"> | <img src="docs/screenshots/15-m28c-detail.png" width="246" alt="详情页显示可切换的线路与集数"> |
@@ -103,7 +126,7 @@ afb61883b80b5662f06f43ffff8983e3bf75e5f4b77c6c254569316f162c6c76
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/00-unlock.jpg" width="246" alt="首次启动的访问口令页"> | <img src="docs/screenshots/05-watchlist.jpg" width="246" alt="待看页面"> | <img src="docs/screenshots/06-history.jpg" width="246" alt="历史页面"> |
 
-本节保留了早期版本的界面示例。新版首页和搜索入口见页首截图。
+本节保留了早期版本的界面示例。推荐和搜索流程见 [M28d 验证记录](docs/M28d-validation.md)。
 
 </details>
 
@@ -159,4 +182,4 @@ afb61883b80b5662f06f43ffff8983e3bf75e5f4b77c6c254569316f162c6c76
 - 发布前核对包名、版本码和证书。单独保存对应版本的 `app/build/outputs/mapping/release/mapping.txt`，供崩溃堆栈还原使用。
 - 请勿提交密钥、口令、签名配置或 APK。应用安装包通过 GitHub Releases 分发。
 
-[M28d 推荐与搜索验证](docs/M28d-validation.md) · [M28c 首页、返回与续播验证](docs/M28c-validation.md) · [M28 线路测速、播放器与升级验证](docs/M28-validation.md) · [M27 性能优化记录](docs/M27-validation.md) · [M27 界面与交互验证](docs/M27-ui-validation.md)
+[M28e 投屏与升级验证](docs/M28e-validation.md) · [M28d 推荐与搜索验证](docs/M28d-validation.md) · [M28c 首页、返回与续播验证](docs/M28c-validation.md) · [M28 线路测速、播放器与升级验证](docs/M28-validation.md) · [M27 性能优化记录](docs/M27-validation.md) · [M27 界面与交互验证](docs/M27-ui-validation.md)

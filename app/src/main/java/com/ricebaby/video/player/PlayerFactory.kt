@@ -1,6 +1,7 @@
 package com.ricebaby.video.player
 
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -39,6 +40,8 @@ class PlayerFactory @Inject constructor(
                 decoders.select(mime, secure, tunneled, codecs) { it.name }
             }
         return ExoPlayer.Builder(context, renderers)
+            // 亮屏由可见的播放器 View 控制，离开播放页无需继续唤醒 CPU。
+            .setWakeMode(C.WAKE_MODE_NONE)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .build()
     }

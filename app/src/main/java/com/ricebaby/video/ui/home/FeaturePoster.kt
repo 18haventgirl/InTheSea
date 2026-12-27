@@ -3,7 +3,6 @@ package com.ricebaby.video.ui.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,31 +74,32 @@ internal fun FeaturePoster(
             cover = item.cover, artLimit = limit, leading = false,
             onSearch = { onPick(item.title) },
         ) {
-            if (compactHeight != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.sm)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        FeatureTitle(item, category, smallTitle = compactHeight < 60.dp)
-                    }
-                    FindSource(shortAction)
-                }
-            } else {
-                FeatureTitle(item, category, large)
-                FindSource(shortAction)
-            }
+            // 紧凑横幅将操作放在评分同一行，片名独享海报左侧的可用宽度。
+            FeatureMeta(item.rate, category, inlineAction = compactHeight != null, shortAction = shortAction)
+            val smallTitle = large || (compactHeight != null && compactHeight < 60.dp)
+            Text(
+                item.title, color = Color.White, modifier = Modifier.semantics { heading() },
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = if (smallTitle) 17.sp else 19.sp,
+                    lineHeight = if (smallTitle) 21.sp else 24.sp,
+                ), fontWeight = FontWeight.Bold,
+            )
+            if (compactHeight == null) FindSource(shortAction)
         }
     }
 }
 
 @Composable
-private fun FeatureTitle(item: DoubanItem, category: String, smallTitle: Boolean) {
+private fun FeatureMeta(rate: String, category: String, inlineAction: Boolean, shortAction: Boolean) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (item.rate.isNotBlank()) {
+        if (rate.isNotBlank()) {
             Icon(Icons.Rounded.Star, "评分", Modifier.size(14.dp), tint = PosterGold)
             Text(
-                item.rate, style = MaterialTheme.typography.labelMedium, color = PosterGold,
+                rate, style = MaterialTheme.typography.labelMedium, color = PosterGold,
                 fontWeight = FontWeight.Bold, maxLines = 1,
             )
         }
@@ -109,15 +108,8 @@ private fun FeatureTitle(item: DoubanItem, category: String, smallTitle: Boolean
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = Dimens.xs),
         )
+        if (inlineAction) FindSource(shortAction)
     }
-    Text(
-        item.title, color = Color.White, modifier = Modifier.semantics { heading() },
-        maxLines = 2, overflow = TextOverflow.Ellipsis,
-        style = MaterialTheme.typography.titleLarge.copy(
-            fontSize = if (smallTitle) 17.sp else 19.sp, lineHeight = if (smallTitle) 21.sp else 24.sp,
-            lineBreak = LineBreak.Heading,
-        ), fontWeight = FontWeight.Bold,
-    )
 }
 
 @Composable

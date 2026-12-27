@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -117,7 +118,7 @@ fun SearchPanel(
             keyboard?.show()
         }
     }
-    Column(Modifier.widthIn(max = Dimens.pageMax).fillMaxSize()) {
+    Column(Modifier.widthIn(max = Dimens.pageMax).fillMaxSize().imePadding()) {
         SearchInput(
             query = state.query,
             focusRequester = focusRequester,
@@ -195,8 +196,9 @@ fun SearchPanel(
                             LineCheck.Uncertain -> "待确认"
                             else -> if (scored.key in state.checking) "测速中" else null
                         },
+                        // 搜索结束后测速仍可能连续换位或剔除线路，只让新增卡片淡入。
                         modifier = Modifier.animateItem(
-                            fadeInSpec = tween(150), placementSpec = if (busy) null else tween(200), fadeOutSpec = tween(100),
+                            fadeInSpec = tween(150), placementSpec = null, fadeOutSpec = null,
                         ),
                         isFavorite = scored.key in state.favoriteKeys,
                         onClick = {
