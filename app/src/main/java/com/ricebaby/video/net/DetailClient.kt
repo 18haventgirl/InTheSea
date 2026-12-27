@@ -110,7 +110,7 @@ class DetailClient @Inject constructor(
                     } else {
                         DetailOutcome.Success(
                             VideoDetail(
-                                id = data.vodIdElement?.toString()?.trim('"').orEmpty(),
+                                id = data.vodIdElement.videoId(),
                                 name = data.name,
                                 pic = data.pic,
                                 typeName = data.typeName,

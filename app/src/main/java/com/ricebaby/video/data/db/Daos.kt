@@ -88,6 +88,17 @@ interface HistoryDao {
     @Upsert
     suspend fun upsert(entry: HistoryEntity)
 
+    // 自动换线后把本次播放的进度移到真正播通的线路。不能覆盖其他会话对旧记录的修改。
+    @androidx.room.Transaction
+    suspend fun saveProgress(entry: HistoryEntity, previous: HistoryEntity?) {
+        upsert(entry)
+        if (previous != null && (previous.source != entry.source || previous.vodId != entry.vodId) &&
+            find(previous.source, previous.vodId) == previous
+        ) {
+            remove(previous.source, previous.vodId)
+        }
+    }
+
     @Query("DELETE FROM history WHERE source = :source AND vodId = :vodId")
     suspend fun remove(source: String, vodId: String)
 

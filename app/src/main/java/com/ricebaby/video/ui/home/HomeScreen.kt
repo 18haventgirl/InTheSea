@@ -4,13 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,7 +54,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -80,7 +74,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -89,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.ricebaby.video.ui.NavigationMotion
 import com.ricebaby.video.ui.components.GlassButton
 import com.ricebaby.video.ui.components.GlassIconButton
 import com.ricebaby.video.ui.components.GlassSheet
@@ -102,7 +96,6 @@ import com.ricebaby.video.ui.components.StatePanel
 import com.ricebaby.video.ui.components.TagChipRow
 import com.ricebaby.video.ui.components.glass
 import com.ricebaby.video.ui.components.posterColumns
-import com.ricebaby.video.ui.components.pressFeedback
 import com.ricebaby.video.ui.components.rememberShimmerProgress
 import com.ricebaby.video.ui.components.shimmer
 import com.ricebaby.video.ui.guardNavigationTouches
@@ -166,9 +159,8 @@ fun HomeScreen(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier.fillMaxSize().padding(innerPadding).then(guard),
             transitionSpec = {
-                val direction = if (targetState) 1 else -1
-                (fadeIn(tween(180)) + slideInVertically(tween(220)) { direction * it / 24 })
-                    .togetherWith(fadeOut(tween(110)) + slideOutVertically(tween(150)) { -direction * it / 32 })
+                val motion = if (targetState) NavigationMotion.Search else NavigationMotion.SearchBack
+                motion.enter togetherWith motion.exit
             },
         ) { showSearch ->
             if (showSearch) {
@@ -210,6 +202,8 @@ private fun BrowseFeed(
     var tagManagerOpen by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.widthIn(max = Dimens.pageMax).fillMaxSize()) {
         val columns = with(LocalDensity.current) { posterColumns(constraints.maxWidth) }
+        val labelSize = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.fontSize.toDp() }
+        val header = remember(maxWidth, labelSize) { HomeHeaderLayout(maxWidth, labelSize) }
         // 以整页的可用高度为准，避免滚动中随顶栏尺寸反复切换首图布局。
         val compactHeight = when {
             columns != 3 || LocalDensity.current.fontScale > 1.1f -> null
@@ -227,7 +221,7 @@ private fun BrowseFeed(
         )
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().collapseHeader(headerState)) {
-                BrowseHeader(uiState.isTv, viewModel::setType, onSearchEntryClick)
+                BrowseHeader(header, uiState.isTv, viewModel::setType, onSearchEntryClick)
             }
             val tagModifier = Modifier.fillMaxWidth().padding(start = Dimens.sm, end = Dimens.md)
             if (uiState.tags.isEmpty() && uiState.serverTags.isEmpty() && uiState.loading) {
@@ -238,6 +232,7 @@ private fun BrowseFeed(
                     selected = uiState.activeTag,
                     onSelect = viewModel::setTag,
                     onManage = { tagManagerOpen = true },
+                    buttonSize = header.surfaceSize,
                     modifier = tagModifier,
                 )
             }
@@ -348,39 +343,37 @@ private fun Modifier.collapseHeader(state: TopAppBarState): Modifier =
     }
 
 @Composable
-private fun BrowseHeader(isTv: Boolean, onType: (Boolean) -> Unit, onSearch: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).padding(top = 2.dp)) {
-        val available = maxWidth
-        val wide = available >= 600.dp
-        val fontScale = LocalDensity.current.fontScale
-        val largeType = fontScale > 1.3f
-        val compact = !wide && fontScale <= 1.25f && available >= 282.dp
-        Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+private fun BrowseHeader(layout: HomeHeaderLayout, isTv: Boolean, onType: (Boolean) -> Unit, onSearch: () -> Unit) {
+    val mark = Modifier.size(layout.wordmarkWidth, 44.dp)
+    Column(
+        Modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.md, top = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (layout.stacked) HomeWordmark(mark)
+        Row(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!layout.stacked) {
+                HomeWordmark(Modifier.weight(1f).padding(end = Dimens.md).wrapContentWidth(Alignment.Start).then(mark))
+            }
             Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.sm),
+                Modifier.width(layout.controlsWidth),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HomeWordmark(
-                    Modifier.weight(1f).wrapContentWidth(Alignment.Start)
-                        .size(if (wide) 144.dp else 132.dp, if (wide) 48.dp else 44.dp),
-                )
-                if (wide) SearchEntry(onSearch, Modifier.weight(1.5f))
                 SegmentedToggle(
                     options = listOf("电影", "剧集"),
                     selectedIndex = if (isTv) 1 else 0,
                     onSelect = { onType(it == 1) },
-                    modifier = Modifier.width(when {
-                        largeType -> 152.dp
-                        compact -> 116.dp
-                        else -> 136.dp
-                    }),
+                    surfaceHeight = layout.surfaceSize,
+                    modifier = Modifier.weight(1f),
                 )
-                if (compact) {
-                    GlassIconButton(Icons.Outlined.Search, "搜索影片、演员或导演", onSearch, iconSize = 23.dp)
-                }
+                GlassIconButton(
+                    Icons.Outlined.Search, "搜索影片、演员或导演", onSearch,
+                    iconSize = 20.dp, surfaceSize = layout.surfaceSize,
+                )
             }
-            if (!wide && !compact) SearchEntry(onSearch, Modifier.fillMaxWidth())
         }
     }
 }
@@ -396,25 +389,6 @@ private fun TagRowSkeleton(modifier: Modifier = Modifier) {
         repeat(5) {
             Box(Modifier.weight(1f).height(20.dp).shimmer(progress))
         }
-    }
-}
-
-@Composable
-private fun SearchEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val source = remember { MutableInteractionSource() }
-    Row(
-        modifier.pressFeedback(source).glass()
-            .clickable(source, ripple(), role = Role.Button, onClickLabel = "搜索", onClick = onClick)
-            .heightIn(min = Dimens.touch).padding(horizontal = Dimens.lg, vertical = Dimens.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(Icons.Outlined.Search, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            if (LocalDensity.current.fontScale > 1.55f) "搜索影片" else "搜索影片、演员或导演",
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

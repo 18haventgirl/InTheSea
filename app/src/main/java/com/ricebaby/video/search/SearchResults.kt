@@ -17,13 +17,21 @@ data class SearchResults(
 
     /** 同一源可能返回多条同名影片，优先保留用户实际点击的那一条。 */
     fun candidatesFor(selected: VideoItem): List<VideoItem> {
-        val matches = videos.asSequence().filter { it.item.name == selected.name }.map {
+        val year = selected.releaseYear()
+        val matches = videos.asSequence().filter { (item) ->
+            // 同名翻拍仍展示在搜索结果里，但不要在换线时切到另一部作品。
+            if (item.name != selected.name) return@filter false
+            val otherYear = item.releaseYear()
+            year == null || otherYear == null || year == otherYear
+        }.map {
             it.item.copy(sample = null, playbackLatency = (it.check as? LineCheck.Ready)?.millis)
         }
         val chosen = matches.firstOrNull { it.source == selected.source && it.vodId == selected.vodId }
         return (listOfNotNull(chosen).asSequence() + matches).distinctBy { it.source }.toList()
     }
 }
+
+private fun VideoItem.releaseYear() = year?.trim()?.toIntOrNull()?.takeIf { it in 1000..9999 }
 
 /** 每次提交单独持有一个索引。只给新增或更新的影片打分，完全同序时保持首次到达顺序。 */
 internal class SearchIndex(
@@ -41,7 +49,7 @@ internal class SearchIndex(
     fun append(items: List<VideoItem>): SearchResults? {
         var changed = false
         for (item in items) {
-            if (item.source.isBlank() || item.vodId.isBlank()) continue
+            if (item.source.isBlank() || item.vodId.isBlank() || item.name.isBlank()) continue
             val key = "${item.source}:${item.vodId}"
             val old = byKey[key]
             if (old?.video?.item == item) continue

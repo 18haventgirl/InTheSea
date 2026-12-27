@@ -98,7 +98,8 @@ fun DetailScreen(
                 }
                 return@Column
             }
-            val lines = remember(state.lines) { state.lines.map { it.name } }
+            val entries = state.lines
+            val lines = remember(entries) { entries.map { it.name } }
             val episodes = state.detail?.episodes.orEmpty()
             val episodeNames = remember(episodes) { episodes.map { it.name } }
             val scroll = rememberScrollState()
@@ -112,7 +113,8 @@ fun DetailScreen(
                 if (lines.size > 1) {
                     LineChipRow(
                         lines, state.activeLine,
-                        onSelect = { if (state.activeLine != it || state.error != null) viewModel.loadLine(it) },
+                        lineKey = { entries[it].id },
+                        onSelect = { viewModel.selectLine(entries[it].id) },
                     )
                 }
                 when {
@@ -123,14 +125,14 @@ fun DetailScreen(
                     state.error != null -> {
                         StatePanel(
                             Icons.Outlined.CloudOff, "线路加载失败", state.error,
-                            action = "重试", onAction = { viewModel.loadLine(state.activeLine) },
+                            action = "重试", onAction = viewModel::retry,
                         )
                     }
                     episodes.isEmpty() -> {
                         StatePanel(
                             Icons.Outlined.Movie, "该线路暂无可选剧集",
                             if (lines.size > 1) "试试其他播放线路。" else null,
-                            action = "重新加载", onAction = { viewModel.loadLine(state.activeLine) },
+                            action = "重新加载", onAction = viewModel::retry,
                         )
                     }
                     else -> {
@@ -144,7 +146,7 @@ fun DetailScreen(
                     }
                 }
                 state.detail?.let { detail ->
-                    key(state.activeLine) { Synopsis(detail) }
+                    key(entries[state.activeLine].id) { Synopsis(detail) }
                 }
             }
             if (state.loading || episodes.isNotEmpty()) {

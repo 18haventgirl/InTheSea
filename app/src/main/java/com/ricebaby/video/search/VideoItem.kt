@@ -1,5 +1,6 @@
 package com.ricebaby.video.search
 
+import com.ricebaby.video.net.videoId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -24,5 +25,5 @@ data class VideoItem(
     @Transient val playbackLatency: Long? = null,
 ) {
     val vodId: String
-        get() = vodIdElement?.toString()?.trim('"') ?: ""
+        get() = vodIdElement.videoId()
 }

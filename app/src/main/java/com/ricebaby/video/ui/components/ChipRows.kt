@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ricebaby.video.ui.theme.Dimens
 import kotlinx.coroutines.flow.collectLatest
@@ -68,15 +69,19 @@ import kotlinx.coroutines.flow.collectLatest
 fun LineChipRow(
     lines: List<String>,
     selected: Int,
+    lineKey: (Int) -> Any,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by rememberSaveable(lines) { mutableStateOf(false) }
+    // 测速会持续更新标签和排序，展开状态只跟随当前详情页。
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Layout(
         modifier = modifier.animateContentSize(tween(200)),
         content = {
             lines.forEachIndexed { index, name ->
-                SelectChip(label = name, selected = index == selected, onClick = { onSelect(index) })
+                key(lineKey(index)) {
+                    SelectChip(label = name, selected = index == selected, onClick = { onSelect(index) })
+                }
             }
             Text("播放线路", style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { expanded = !expanded }) {
@@ -196,6 +201,7 @@ fun TagChipRow(
     selected: String,
     onSelect: (String) -> Unit,
     onManage: () -> Unit,
+    buttonSize: Dp,
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberLazyListState()
@@ -250,6 +256,6 @@ fun TagChipRow(
                 }
             }
         }
-        GlassIconButton(Icons.Outlined.Tune, "标签管理", onManage)
+        GlassIconButton(Icons.Outlined.Tune, "标签管理", onManage, iconSize = 20.dp, surfaceSize = buttonSize)
     }
 }

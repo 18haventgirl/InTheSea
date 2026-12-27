@@ -9,23 +9,28 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.0-M28/InTheSea-v0.28.0-M28.apk"><strong>下载 M28 APK</strong></a>
-  · <a href="https://github.com/18haventgirl/InTheSea/releases/latest">最新发布</a>
+  <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.2-M28c/InTheSea-v0.28.2-M28c.apk"><strong>下载 M28c APK</strong></a>
+  · <a href="https://github.com/18haventgirl/InTheSea/releases/tag/v0.28.2-M28c">版本说明</a>
+  · <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.2-M28c/InTheSea-v0.28.2-M28c.apk.sha256">SHA-256 校验文件</a>
   · <a href="#安装与更新">安装与更新</a>
   · <a href="#播放手势">播放手势</a>
   · <a href="#线路测速">线路测速</a>
   · <a href="#本地构建">本地构建</a>
 </p>
 
-> **M28 已发布**　搜索框和首页海报都支持线路测速。片名匹配程度相同时，已验证的线路按响应速度排列。修复了从播放器返回详情时的画面残留，并增加了视频解码失败后的兼容重试。
+> **M28c · 更紧凑的首页，更可靠的续播**　电影、剧集和搜索按钮与手写字标并排显示。返回搜索时保留筛选和滚动位置。播放中断后，即使备用线路稍后才到，播放器也会继续尝试。下次从历史打开时，应用会使用实际播通的线路。
 
 | 首页 | 搜索测速 | 详情选线 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/01-home.jpg" width="246" alt="首页的手写字标、电影和剧集切换与推荐海报"> | <img src="docs/screenshots/11-ranked-search.png" width="246" alt="M28 实测，同名影片前三张卡片显示 234、250 和 275 毫秒"> | <img src="docs/screenshots/12-ranked-detail.png" width="246" alt="详情页显示同名影片的可选线路，选中 234 毫秒的线路"> |
+| <img src="docs/screenshots/13-m28c-home.png" width="246" alt="手写字标右侧是电影和剧集切换按钮与圆形搜索入口"> | <img src="docs/screenshots/14-m28c-search.png" width="246" alt="搜索结果按实测响应时间排序，未完成的线路标为测速中"> | <img src="docs/screenshots/15-m28c-detail.png" width="246" alt="详情页保留手选线路，其他线路旁显示实测延迟"> |
+
+上图来自 Android 16 模拟器上的 M28c 正式签名包。海报、推荐内容和线路速度随站点和网络变化。[查看 M28c 验证记录](docs/M28c-validation.md)
 
 ## 安装与更新
 
-**从 M27 更新**　直接覆盖安装即可。包名和签名保持一致，待看和历史会保留。内置站点已更换访问口令，更新后用新口令验证一次。使用自建站点的用户继续沿用原配置。
+**从 M28 或 M28b 更新**　直接安装 M28c，无需卸载。包名、签名、权限和访问口令保持不变，保留原有站点、待看和历史记录。
+
+**从 M27 更新**　可直接覆盖安装。内置站点自 M28 起更换了访问口令，更新后请使用分享者提供的新口令验证。使用自建站点的用户继续沿用原配置。
 
 **从 M26 或更早版本更新**　旧版「海里影视」（`com.ricebaby.video`）和新版 inthesea（`com.ricebaby.inthesea`）可以共存。旧版的收藏、观看进度和搜索记录不会自动迁移。
 
@@ -38,13 +43,13 @@
 <details>
 <summary>核对安装包和发布签名</summary>
 
-M28 的版本码为 **36**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/InTheSea/releases/download/v0.28.0-M28/InTheSea-v0.28.0-M28.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.0-M28.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
+M28c 的版本名为 `0.28.2-M28c`，版本码为 **38**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/InTheSea/releases/download/v0.28.2-M28c/InTheSea-v0.28.2-M28c.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.2-M28c.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
 
 ```text
-71aa3cc16812d6c8df58617c085149618ab777691e16172ed69a42829b18cedf
+05c30a6d5e425f4ee493f759be576f545f6bdac006d4f53e77b174f359bc5036
 ```
 
-使用 Android SDK 的 `apksigner verify --print-certs InTheSea-v0.28.0-M28.apk` 检查签名。M27 和 M28 使用相同的发布证书，证书的 SHA-256 应为
+使用 Android SDK 的 `apksigner verify --print-certs InTheSea-v0.28.2-M28c.apk` 检查签名。M27、M28 和 M28c 使用相同的发布证书，证书的 SHA-256 应为
 
 ```text
 2D45524F74966834B129BE8E6DC7BE8C3F1CDE417C4EC0D3058852C977F61FAC
@@ -55,9 +60,9 @@ M28 的版本码为 **36**。下载 [SHA-256 校验文件](https://github.com/18
 ## 从找片到续播
 
 - **浏览推荐**　切换电影或剧集，横滑标签栏选择分类。下滑浏览时字标和切换栏收起，反向滚动即可唤回。回到顶部下拉刷新，点右侧调节图标可隐藏或添加标签。
-- **搜索与筛选**　点海报按片名查找，或从搜索入口输入影片、演员、导演。优先显示片名完全匹配的结果。可以多选类型，也可以一键清除筛选。
-- **选线路和集数**　进入详情展开全部线路。超过 36 集时按每 24 集一组展示，续播会定位到相应区间。线路不可用时，播放器会尝试其他包含当前集的线路。
-- **待看与历史**　点星标加入待看。从历史页进入详情可以继续播放，也可以单独删除观看记录。
+- **搜索与筛选**　点海报按片名查找，或点放大镜输入影片、演员、导演。可以多选类型，也可以一键清除筛选。从详情返回时，原来的关键词、筛选和滚动位置都会保留。
+- **选线路和集数**　点「全部」展开线路。测速更新时，列表保持展开，当前选择不会随排序改变。超过 36 集时，每 24 集分为一组，续播会定位到相应区间。
+- **待看与历史**　点星标加入待看。换线成功后，详情和历史会跟随实际播放的线路。从历史点进影片，可以接着上次的集数和进度播放，也可以单独删除记录。
 
 ### 线路测速
 
@@ -70,9 +75,11 @@ M28 的版本码为 **36**。下载 [SHA-256 校验文件](https://github.com/18
 | **待确认** | 请求超时或暂时无法识别入口内容，在匹配程度相同的结果中靠后显示。 |
 | 暂无标记 | 尚未检查，先按搜索响应时间排列。优先检测首屏，滑动或筛选时会继续检查。 |
 
-确认失效的入口会从结果、类型计数和详情备选中移除。如果在测速完成前点进详情，应用会保留仍可用的手选线路。当前线路确认失效后，会优先尝试靠前的同名备选。全部失效时可以点「重新搜索」。
+应用优先显示片名完全匹配的结果。匹配程度相同时，已测通的线路按响应时间从短到长排列。确认失效的入口会从结果、类型计数和详情备选中移除。全部失效时可以点「重新搜索」。
 
-测速只读取少量文件头或播放清单，无法保证每一集或每个分片都可播放。在 [48 次模拟器对照测试](docs/M28-validation.md#搜索速度和线路筛选)中，手动搜索和点海报的首张可点击结果中位耗时分别增加了 9 和 6 毫秒。实际速度随网络变化。
+详情加载失败或没有可播剧集时，应用会优先尝试响应快的同名线路，每次点选最多尝试三条。若双方都标明了年份，年份不同的同名影片不会互相换线。正常播放时，新测出的快线只作为备选。播放中断后，播放器会尝试包含当前集的其他线路，包括本次搜索中稍后返回的线路。
+
+测速只读取少量文件头或播放清单，无法保证每一集或每个分片都可播放。在 [M28 的 48 次模拟器对照测试](docs/M28-validation.md#搜索速度和线路筛选)中，手动搜索和点海报的首张可点击结果中位耗时分别增加了 9 和 6 毫秒。实际速度随网络变化。
 
 <details>
 <summary>查看更多界面</summary>
@@ -85,7 +92,7 @@ M28 的版本码为 **36**。下载 [SHA-256 校验文件](https://github.com/18
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/00-unlock.jpg" width="246" alt="首次启动的访问口令页"> | <img src="docs/screenshots/05-watchlist.jpg" width="246" alt="待看页面"> | <img src="docs/screenshots/06-history.jpg" width="246" alt="历史页面"> |
 
-M28 搜索和详情截图来自 Android 17 模拟器，其他界面截图来自 Android 16 模拟器。海报、推荐内容和可用线路取决于站点响应。
+本节保留了早期版本的界面示例。新版首页和搜索入口见页首截图。
 
 </details>
 
@@ -141,4 +148,4 @@ M28 搜索和详情截图来自 Android 17 模拟器，其他界面截图来自 
 - 发布前核对包名、版本码和证书。单独保存对应版本的 `app/build/outputs/mapping/release/mapping.txt`，供崩溃堆栈还原使用。
 - 请勿提交密钥、口令、签名配置或 APK。应用安装包通过 GitHub Releases 分发。
 
-[M28 线路测速、播放器与升级验证](docs/M28-validation.md) · [M27 性能优化记录](docs/M27-validation.md) · [M27 界面与交互验证](docs/M27-ui-validation.md)
+[M28c 首页、返回与续播验证](docs/M28c-validation.md) · [M28 线路测速、播放器与升级验证](docs/M28-validation.md) · [M27 性能优化记录](docs/M27-validation.md) · [M27 界面与交互验证](docs/M27-ui-validation.md)

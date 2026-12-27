@@ -33,6 +33,15 @@ class DetailClientTest {
     private fun baseUrl() = server.url("/").toString().removeSuffix("/")
 
     @Test
+    fun escapedIdIsEncodedOnlyOnceInBothDirections() = runBlocking {
+        val id = "a\"b\\c"
+        server.enqueue(MockResponse().setBody("""{"success":true,"data":{"vod_id":"a\"b\\c"}}"""))
+        val detail = (client.fetch(baseUrl(), id, source) as DetailOutcome.Success).detail
+        assertEquals(id, detail.id)
+        assertTrue(server.takeRequest().body.readUtf8().contains(""""id":"a\"b\\c""""))
+    }
+
+    @Test
     fun `成功解析详情与剧集列表`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

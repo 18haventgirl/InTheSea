@@ -7,12 +7,14 @@ import com.ricebaby.video.net.VideoDetail
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -114,11 +116,36 @@ class SearchSessionTest {
         val registry = DetailRegistry()
         val lines = listOf(item(3), item(1), item(2))
         val detail = VideoDetail("2", "Speed", null, null, null, null, null, null, null, null, "2", emptyList())
-        val key = registry.preparePlayback(DetailPayload(lines[0], lines), 2, "site", detail)
+        val updates = MutableStateFlow(lines)
+        val key = registry.preparePlayback(DetailPayload(lines[0], lines, updates), 2, "site", detail)
         val prepared = checkNotNull(registry.consumePlayback(key))
+        assertSame(updates, prepared.payload.updates)
         assertEquals("2", prepared.payload.target.source)
         assertEquals(lines, prepared.payload.candidates)
         assertEquals(listOf("2", "3", "1"), prepared.payload.forPlayer().candidates.map { it.source })
+        assertEquals(listOf("3", "1", "2"), lines.map { it.source })
+    }
+
+    @Test
+    fun lateResultsOnlyReplaceUntouchedAlternativesInSpeedOrder() {
+        val initial = item(1).copy(playbackLatency = 5)
+        val playing = item(3).copy(playbackLatency = 600)
+        val old = DetailPayload(playing, listOf(initial, playing, item(4)))
+        val incoming = listOf(
+            item(5), item(6).copy(playbackLatency = 400), initial, item(2).copy(playbackLatency = 80),
+            playing.copy(playbackLatency = 90), item(5),
+        )
+        val fresh = old.withPlayerLines(1, incoming)
+        assertEquals(listOf("1", "3", "2", "6", "5"), fresh.candidates.map { it.source })
+        assertSame(playing, fresh.candidates[1])
+        assertEquals(listOf(initial, playing), fresh.withPlayerLines(1, emptyList()).candidates)
+    }
+
+    @Test
+    fun manualSelectionStaysFirstEvenWhenItIsTheSlowest() {
+        val lines = listOf(item(3), item(1).copy(playbackLatency = 80), item(2).copy(playbackLatency = 500))
+        val player = DetailPayload(lines.last(), lines).forPlayer()
+        assertEquals(listOf("2", "1", "3"), player.candidates.map { it.source })
         assertEquals(listOf("3", "1", "2"), lines.map { it.source })
     }
 }

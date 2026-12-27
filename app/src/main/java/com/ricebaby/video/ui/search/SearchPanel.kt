@@ -94,7 +94,8 @@ fun SearchPanel(
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val owner = LocalLifecycleOwner.current
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val initial = remember(viewModel) { viewModel.currentUiState() }
+    val state by viewModel.uiState.collectAsStateWithLifecycle(initialValue = initial)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -125,7 +126,9 @@ fun SearchPanel(
             onSubmit = { submit(state.query) },
         )
         if (state.phase == SearchPhase.Idle) {
-            SearchHistory(state, onSubmit = submit, onClear = { viewModel.clearHistory() })
+            if (state.historyReady) {
+                SearchHistory(state, onSubmit = submit, onClear = { viewModel.clearHistory() })
+            }
             return@Column
         }
         when {

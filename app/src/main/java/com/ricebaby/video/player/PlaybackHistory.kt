@@ -19,10 +19,12 @@ class PlaybackHistory @Inject constructor(private val dao: HistoryDao) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutex = Mutex()
 
-    fun save(snapshot: HistoryEntity) {
+    fun save(snapshot: HistoryEntity, previous: HistoryEntity? = null) {
         scope.launch {
             try {
-                mutex.withLock { dao.upsert(snapshot) }
+                mutex.withLock {
+                    if (previous == null) dao.upsert(snapshot) else dao.saveProgress(snapshot, previous)
+                }
             } catch (e: SQLiteException) {
                 Log.w("PlaybackHistory", "未能保存观看进度", e)
             }

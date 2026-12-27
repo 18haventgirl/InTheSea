@@ -198,6 +198,7 @@ fun GlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     iconSize: Dp = 22.dp,
+    surfaceSize: Dp = 40.dp,
 ) {
     val source = remember { MutableInteractionSource() }
     IconButton(
@@ -205,7 +206,7 @@ fun GlassIconButton(
         interactionSource = source,
         modifier = modifier.size(Dimens.touch).pressFeedback(source),
     ) {
-        Box(Modifier.size(40.dp).glass(), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(surfaceSize).glass(), contentAlignment = Alignment.Center) {
             Icon(icon, label, Modifier.size(iconSize), tint = MaterialTheme.colorScheme.onSurface)
         }
     }

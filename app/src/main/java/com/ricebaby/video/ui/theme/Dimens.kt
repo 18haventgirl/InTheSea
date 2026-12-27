@@ -15,6 +15,7 @@ object Dimens {
     val featureInset = 6.dp
     val posterCorner = 13.dp
     val touch = 48.dp
+    val dockMax = 324.dp
     val gridGap = 12.dp
     val gridRowGap = 9.dp
     val pageMax = 1120.dp

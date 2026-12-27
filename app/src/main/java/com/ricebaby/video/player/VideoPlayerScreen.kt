@@ -85,6 +85,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -137,6 +138,7 @@ import com.ricebaby.video.ui.theme.PosterGold
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class PlaybackFailure(val label: String) {
@@ -222,8 +224,9 @@ fun VideoPlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 val mediaId = player.currentMediaItem?.mediaId
-                if (playing && mediaId != null && started != mediaId && player.duration > 0) {
+                if (playing && mediaId != null && started != mediaId) {
                     started = mediaId
+                    mediaId.toLongOrNull()?.let(viewModel::onPlaybackStarted)
                     captureProgress()
                 }
             }
@@ -349,19 +352,21 @@ fun VideoPlayerScreen(
 
     val hasNextLine = state.activeLine < state.lines.lastIndex
     val failure = state.error ?: playbackError?.let {
-        if (hasNextLine) "${it.label}，正在尝试下一条线路…" else "${it.label}，已无后续线路"
+        if (hasNextLine) "${it.label}，正在尝试下一条线路…" else "${it.label}，暂未找到其他线路"
     }
     LaunchedEffect(playbackError, state.playbackToken, state.loading) {
-        if (playbackError == null || state.loading) return@LaunchedEffect
+        if (playbackError == null || state.loading || state.streamUrl == null) return@LaunchedEffect
+        val token = state.playbackToken
         val position = player.currentPosition
         delay(1200)
         if (playbackError == PlaybackFailure.Stall && (player.currentPosition != position || !player.playWhenReady ||
                 player.playbackState == Player.STATE_ENDED)) {
             playbackError = null
-        } else if (hasNextLine) {
-            viewModel.switchLine(state.activeLine + 1)
         } else {
-            player.pause()
+            // 第一批结果可能只有一条。错误确认后继续等本次搜索的后续线路，切集或退出即取消。
+            if (state.activeLine >= state.lines.lastIndex) player.pause()
+            snapshotFlow { state.activeLine < state.lines.lastIndex }.first { it }
+            viewModel.switchToNextLine(token)
         }
     }
 
@@ -716,6 +721,7 @@ fun VideoPlayerScreen(
                     )
                     ControlButton(
                         onClick = viewModel::toggleFavorite,
+                        enabled = state.streamUrl != null,
                         contentDescription = if (state.isFavorite) "取消收藏" else "收藏",
                         icon = if (state.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                         tint = if (state.isFavorite) PosterGold else Color.White,
@@ -954,10 +960,12 @@ private fun ControlButton(
     contentDescription: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color = Color.White,
+    enabled: Boolean = true,
 ) {
     val source = remember { MutableInteractionSource() }
-    IconButton(onClick, Modifier.size(Dimens.touch).pressFeedback(source), interactionSource = source) {
-        Icon(icon, contentDescription, Modifier.size(36.dp).mediaGlass(CircleShape).padding(7.dp), tint)
+    IconButton(onClick, Modifier.size(Dimens.touch).pressFeedback(source), enabled = enabled, interactionSource = source) {
+        val ink = if (enabled) tint else tint.copy(alpha = .45f)
+        Icon(icon, contentDescription, Modifier.size(36.dp).mediaGlass(CircleShape).padding(7.dp), ink)
     }
 }
 

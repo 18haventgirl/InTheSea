@@ -1,5 +1,6 @@
 package com.ricebaby.video.search
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -67,5 +68,37 @@ class SearchIndexTest {
         val other = video(3, 10, source = "b")
         val result = SearchIndex("海").append(listOf(video(1, 10), selected, other))!!
         assertEquals(listOf(selected, other), result.candidatesFor(selected))
+    }
+
+    @Test
+    fun differentReleaseYearsStaySearchableButNeverBecomeAutomaticAlternatives() {
+        val selected = video(1, 20).copy(year = "2026")
+        val remake = video(2, 1, source = "b").copy(year = " 1999 ")
+        val sameYear = video(3, 30, source = "c").copy(year = "2026")
+        val unknown = video(4, 55, source = "d").copy(year = "未知")
+        val result = SearchIndex("海").append(listOf(selected, remake, sameYear, unknown))!!
+        assertEquals(4, result.videos.size)
+        assertEquals(listOf(selected, sameYear, unknown), result.candidatesFor(selected))
+        assertEquals(listOf(remake, unknown), result.candidatesFor(remake))
+    }
+
+    @Test
+    fun invalidIdsAndNamelessResultsDoNotProduceCardsOrCounts() {
+        val item = video(1, 10, "电影")
+        val invalid = listOf("{}", "[]", "null", "false", "1.25", "\" \"").map {
+            item.copy(vodIdElement = Json.parseToJsonElement(it))
+        } + item.copy(name = "  ", actor = "海")
+        val index = SearchIndex("海")
+        assertNull(index.append(invalid))
+        val result = index.append(listOf(item, item.copy(vodIdElement = JsonPrimitive("1"))))!!
+        assertEquals(listOf("a:1"), result.videos.map { it.key })
+        assertEquals(listOf("电影" to 1), result.typeCounts)
+    }
+
+    @Test
+    fun escapedStringIdKeepsItsOriginalValue() {
+        val item = video(1, 20).copy(vodIdElement = Json.parseToJsonElement(""""a\"b\\c""""))
+        assertEquals("a\"b\\c", item.vodId)
+        assertEquals("a:a\"b\\c", SearchIndex("海").append(listOf(item))!!.videos.single().key)
     }
 }

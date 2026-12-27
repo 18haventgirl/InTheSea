@@ -42,6 +42,7 @@ data class SearchUiState(
     val typeCounts: List<Pair<String, Int>> = emptyList(),
     val selectedTypes: Set<String> = emptySet(),
     val history: List<String> = emptyList(),
+    val historyReady: Boolean = true,
     val favoriteKeys: Set<String> = emptySet(),
     val progress: Pair<Int, Int>? = null,
     val message: String? = null,
@@ -86,30 +87,34 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    val uiState: StateFlow<SearchUiState> = combine(
+    private data class LocalData(val history: List<String>, val favoriteKeys: Set<String>)
+
+    // 只缓存本地历史和收藏。离开搜索页后仍可停止 Room 订阅，无需保留旧关键词对应的整页结果。
+    private val localData: StateFlow<LocalData?> = combine(
         searchHistoryDao.observeRecent().map { entries -> entries.map { it.query } },
         favoriteDao.observeKeys().map { it.toSet() },
-        transient,
-    ) { history, favorites, t ->
-        SearchUiState(
-            query = t.query,
-            phase = t.phase,
-            results = t.matches.filter(t.selectedTypes),
-            typeCounts = t.matches.typeCounts,
-            selectedTypes = t.selectedTypes,
-            history = history,
-            favoriteKeys = favorites,
-            progress = t.progress,
-            message = t.message,
-            checking = t.checking,
-            hidden = t.matches.hidden,
-        )
-    }.stateIn(
-        viewModelScope,
-        // 首页长时间未打开搜索后，避免先渲染上一部影片的旧结果，再切回新查询的骨架。
-        SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
-        SearchUiState(phase = SearchPhase.Preparing),
+    ) { history, keys -> LocalData(history, keys) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), null)
+
+    private fun Transient.present(local: LocalData?) = SearchUiState(
+        query = query,
+        phase = phase,
+        results = matches.filter(selectedTypes),
+        typeCounts = matches.typeCounts,
+        selectedTypes = selectedTypes,
+        history = local?.history.orEmpty(),
+        historyReady = local != null,
+        favoriteKeys = local?.favoriteKeys.orEmpty(),
+        progress = progress,
+        message = message,
+        checking = checking,
+        hidden = matches.hidden,
     )
+
+    val uiState = combine(transient, localData) { search, local -> search.present(local) }
+
+    // 首帧直接使用本次检索的快照，包括详情页后台完成的测速和最新筛选条件。
+    fun currentUiState() = transient.value.present(localData.value)
 
     fun onQueryChange(value: String) {
         if (value == transient.value.query) return
@@ -247,7 +252,7 @@ class SearchViewModel @Inject constructor(
     fun toggleFavorite(video: VideoItem) {
         viewModelScope.launch {
             val key = "${video.source}:${video.vodId}"
-            if (key in uiState.value.favoriteKeys) {
+            if (key in localData.value?.favoriteKeys.orEmpty()) {
                 favoriteDao.remove(video.source, video.vodId)
             } else {
                 favoriteDao.upsert(

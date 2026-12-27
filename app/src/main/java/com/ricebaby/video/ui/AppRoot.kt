@@ -1,8 +1,7 @@
 package com.ricebaby.video.ui
 
-import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +63,11 @@ private data class TopTab(val route: String, val label: String, val icon: ImageV
 
 private fun NavBackStackEntry.isPlayer() = destination.route?.substringBefore('?') == "video"
 
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.motion(
+    back: Boolean = false,
+    edge: Int? = null,
+) = navigationMotion(initialState.destination.route, targetState.destination.route, back, edge)
+
 private val topTabs = listOf(
     TopTab("home", "首页", Icons.Outlined.Home, Icons.Rounded.Home),
     TopTab("watchlist", "待看", Icons.Outlined.Bookmarks, Icons.Rounded.Bookmarks),
@@ -93,7 +97,7 @@ private fun NavigationDock(active: String?, onNavigate: (String) -> Unit) {
             count = topTabs.size,
             selectedIndex = topTabs.indexOfFirst { it.route == active },
             onSelect = { onNavigate(topTabs[it].route) },
-            modifier = Modifier.widthIn(max = 324.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = Dimens.dockMax).fillMaxWidth(),
             dock = true,
         ) { index, selected ->
             val tab = topTabs[index]
@@ -170,26 +174,12 @@ private fun AppShell(navController: NavHostController) {
             navController = navController,
             modifier = Modifier.padding(innerPadding).clipToBounds(),
             startDestination = "home",
-            // SurfaceView 是独立图层，不能跟随 Compose 的 alpha。进出播放器两侧须在同一帧换页。
-            enterTransition = {
-                if (targetState.isPlayer()) EnterTransition.None
-                else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
-                    androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(280)) { it / 8 }
-            },
-            exitTransition = {
-                if (targetState.isPlayer()) ExitTransition.None
-                else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
-            },
-            popEnterTransition = {
-                if (initialState.isPlayer()) EnterTransition.None
-                else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
-                    androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(280)) { -it / 8 }
-            },
-            popExitTransition = {
-                if (initialState.isPlayer()) ExitTransition.None
-                else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
-                    androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(280)) { it / 8 }
-            },
+            enterTransition = { motion().enter },
+            exitTransition = { motion().exit },
+            popEnterTransition = { motion(back = true).enter },
+            popExitTransition = { motion(back = true).exit },
+            predictivePopEnterTransition = { edge -> motion(back = true, edge = edge).enter },
+            predictivePopExitTransition = { edge -> motion(back = true, edge = edge).exit },
         ) {
             composable("home") {
                 HomeScreen(navController, searching = searching, onSearchChange = { searching = it })
