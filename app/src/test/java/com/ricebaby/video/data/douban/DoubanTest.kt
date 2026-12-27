@@ -104,4 +104,92 @@ class DoubanTest {
         assertEquals("欧美", RecommendTagMapper.bestTag(mapOf("美剧" to 2)))
         assertEquals("热门", RecommendTagMapper.bestTag(mapOf("剧情片" to 2)))
     }
+
+    @Test
+    fun `同一份观看记录按电影和剧集各自的标签请求`() {
+        val tags = listOf(
+            Triple("国产剧", "华语", "国产剧"),
+            Triple("欧美剧", "欧美", "美剧"),
+            Triple("韩国剧", "韩国", "韩剧"),
+            Triple("日本剧", "日本", "日剧"),
+            Triple("日韩动漫", "日本", "日本动画"),
+            Triple("大陆综艺", "华语", "综艺"),
+            Triple("纪录片", "热门", "纪录片"),
+            Triple("剧情片", "热门", "热门"),
+        )
+        for ((type, movie, tv) in tags) {
+            val counts = mapOf(type to 2)
+            assertEquals(type, movie, RecommendTagMapper.bestTag(counts, isTv = false))
+            assertEquals(type, tv, RecommendTagMapper.bestTag(counts, isTv = true))
+        }
+        assertNull(RecommendTagMapper.bestTag(mapOf("韩剧" to 1), isTv = true))
+    }
+
+    @Test
+    fun `站点没有偏好标签时直接使用可用标签`() = runBlocking {
+        val api = repo()
+        val base = server.url("/").toString().removeSuffix("/")
+        for (tags in listOf(listOf("综艺", "热门"), listOf("综艺", "日剧"))) {
+            server.enqueue(MockResponse().setBody("""{"subjects":[{"id":"1","title":"片名"}]}"""))
+            val (tag, items) = api.recommendedFirstPage(base, "tv", "韩剧", tags)
+            val expected = if ("热门" in tags) "热门" else "综艺"
+            assertEquals(expected, tag)
+            assertEquals("1", items?.single()?.id)
+            val url = requireNotNull(server.takeRequest().requestUrl)
+            assertEquals(expected, url.queryParameter("tag"))
+            assertEquals("tv", url.queryParameter("type"))
+        }
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `推荐首屏无有效影片时回退一次且翻页沿用实际标签`() = runBlocking {
+        val api = repo()
+        val base = server.url("/").toString().removeSuffix("/")
+        for (subjects in listOf("[]", """[{"id":" ","title":"无效编号"}]""")) {
+            server.enqueue(MockResponse().setBody("""{"subjects":$subjects}"""))
+            server.enqueue(MockResponse().setBody("""{"subjects":[{"id":"2","title":"片名"}]}"""))
+            val (tag, items) = api.recommendedFirstPage(base, "tv", "国产剧", listOf("热门", "国产剧"))
+            assertEquals("热门", tag)
+            assertEquals("2", items?.single()?.id)
+            for (expected in listOf("国产剧", "热门")) {
+                val url = requireNotNull(server.takeRequest().requestUrl)
+                assertEquals(expected, url.queryParameter("tag"))
+                assertEquals("tv", url.queryParameter("type"))
+                assertEquals("0", url.queryParameter("page_start"))
+            }
+            server.enqueue(MockResponse().setBody("""{"subjects":[]}"""))
+            assertEquals(emptyList<DoubanItem>(), api.recommend(base, tag, "tv", FEED_PAGE_SIZE))
+            val next = requireNotNull(server.takeRequest().requestUrl)
+            assertEquals("热门", next.queryParameter("tag"))
+            assertEquals(FEED_PAGE_SIZE.toString(), next.queryParameter("page_start"))
+        }
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun `推荐首屏成功或已经请求热门时不追加请求`() = runBlocking {
+        val api = repo()
+        val base = server.url("/").toString().removeSuffix("/")
+        server.enqueue(MockResponse().setBody("""{"subjects":[{"id":"7","title":"片名"}]}"""))
+        val (tag, items) = api.recommendedFirstPage(base, "movie", "华语", emptyList())
+        assertEquals("华语", tag)
+        assertEquals("7", items?.single()?.id)
+        server.enqueue(MockResponse().setBody("""{"subjects":[]}"""))
+        val (fallback, empty) = api.recommendedFirstPage(base, "movie", null, listOf("热门", "华语"))
+        assertEquals("热门", fallback)
+        assertEquals(emptyList<DoubanItem>(), empty)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `推荐网络失败保留错误语义且不请求其他标签`() = runBlocking {
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(503)) }
+        val (tag, items) = repo().recommendedFirstPage(
+            server.url("/").toString().removeSuffix("/"), "tv", "美剧", listOf("热门", "美剧"),
+        )
+        assertEquals("美剧", tag)
+        assertNull(items)
+        assertEquals(2, server.requestCount)
+    }
 }

@@ -47,6 +47,23 @@ class DoubanRepository @Inject constructor(
     suspend fun tags(baseUrl: String, type: String): List<String>? =
         get("$baseUrl/api/douban/tags?type=$type") { json.decodeFromString<TagsResponse>(it).tags }
 
+    /** 仅推荐位的首屏允许换标签。返回实际请求的标签，供后续翻页复用。 */
+    internal suspend fun recommendedFirstPage(
+        baseUrl: String,
+        type: String,
+        preferred: String?,
+        serverTags: List<String>,
+    ): Pair<String, List<DoubanItem>?> {
+        val fallback = if (serverTags.isEmpty() || "热门" in serverTags) "热门" else serverTags.first()
+        val tag = preferred?.takeIf { serverTags.isEmpty() || it in serverTags } ?: fallback
+        val items = recommend(baseUrl, tag, type, 0)
+        // 网络失败交给原有的重试和保留旧内容逻辑。只对确实没有可展示条目的成功响应兜底。
+        if (tag != fallback && items != null && items.none { it.id.isNotBlank() }) {
+            return fallback to recommend(baseUrl, fallback, type, 0)
+        }
+        return tag to items
+    }
+
     suspend fun recommend(baseUrl: String, tag: String, type: String, pageStart: Int): List<DoubanItem>? =
         get(
             "$baseUrl/api/douban/recommend?tag=${java.net.URLEncoder.encode(tag, "UTF-8")}&type=$type&page_limit=$FEED_PAGE_SIZE&page_start=$pageStart",

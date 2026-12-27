@@ -9,26 +9,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.2-M28c/InTheSea-v0.28.2-M28c.apk"><strong>下载 M28c APK</strong></a>
-  · <a href="https://github.com/18haventgirl/InTheSea/releases/tag/v0.28.2-M28c">版本说明</a>
-  · <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.2-M28c/InTheSea-v0.28.2-M28c.apk.sha256">SHA-256 校验文件</a>
+  <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.3-M28d/InTheSea-v0.28.3-M28d.apk"><strong>下载 M28d APK</strong></a>
+  · <a href="https://github.com/18haventgirl/InTheSea/releases/tag/v0.28.3-M28d">版本说明</a>
+  · <a href="https://github.com/18haventgirl/InTheSea/releases/download/v0.28.3-M28d/InTheSea-v0.28.3-M28d.apk.sha256">SHA-256 校验文件</a>
   · <a href="#安装与更新">安装与更新</a>
   · <a href="#播放手势">播放手势</a>
   · <a href="#线路测速">线路测速</a>
   · <a href="#本地构建">本地构建</a>
 </p>
 
-> **M28c · 更紧凑的首页，更可靠的续播**　电影、剧集和搜索按钮与手写字标并排显示。返回搜索时保留筛选和滚动位置。播放中断后，即使备用线路稍后才到，播放器也会继续尝试。下次从历史打开时，应用会使用实际播通的线路。
+> **M28d · 修复「为你推荐」空白和搜索结果残留**　电影和剧集分别匹配站点分类。点首页放大镜，输入框留空，可以直接输入新关键词。从详情返回时，原来的搜索结果、筛选和滚动位置都还在。
 
-| 首页 | 搜索测速 | 详情选线 |
+| 剧集推荐 | 首页点放大镜 | 从详情返回搜索 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/13-m28c-home.png" width="246" alt="手写字标右侧是电影和剧集切换按钮与圆形搜索入口"> | <img src="docs/screenshots/14-m28c-search.png" width="246" alt="搜索结果按实测响应时间排序，未完成的线路标为测速中"> | <img src="docs/screenshots/15-m28c-detail.png" width="246" alt="详情页保留手选线路，其他线路旁显示实测延迟"> |
+| <img src="docs/screenshots/16-m28d-recommend.png" width="246" alt="剧集页选中为你推荐，显示本次推荐的海报与片名"> | <img src="docs/screenshots/17-m28d-new-search.png" width="246" alt="首页打开搜索，输入框为空，下面保留可点击的搜索历史"> | <img src="docs/screenshots/18-m28d-results.png" width="246" alt="详情返回后，原来的搜索词、筛选条件和浏览位置仍然保留"> |
 
-上图来自 Android 16 模拟器上的 M28c 正式签名包。海报、推荐内容和线路速度随站点和网络变化。[查看 M28c 验证记录](docs/M28c-validation.md)
+截图来自 Android 16 模拟器。推荐页使用独立测试包和测试观看记录，两个搜索页面来自 M28d 正式签名包。片单和线路响应时间随站点及网络变化。[查看 M28d 验证记录](docs/M28d-validation.md)
 
 ## 安装与更新
 
-**从 M28 或 M28b 更新**　直接安装 M28c，无需卸载。包名、签名、权限和访问口令保持不变，保留原有站点、待看和历史记录。
+**从 M28、M28b 或 M28c 更新**　直接安装 M28d，无需卸载。包名、签名、权限和访问口令保持不变，原有站点、待看和历史记录会保留。
 
 **从 M27 更新**　可直接覆盖安装。内置站点自 M28 起更换了访问口令，更新后请使用分享者提供的新口令验证。使用自建站点的用户继续沿用原配置。
 
@@ -43,13 +43,13 @@
 <details>
 <summary>核对安装包和发布签名</summary>
 
-M28c 的版本名为 `0.28.2-M28c`，版本码为 **38**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/InTheSea/releases/download/v0.28.2-M28c/InTheSea-v0.28.2-M28c.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.2-M28c.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
+M28d 的版本名为 `0.28.3-M28d`，版本码为 **39**。下载 [SHA-256 校验文件](https://github.com/18haventgirl/InTheSea/releases/download/v0.28.3-M28d/InTheSea-v0.28.3-M28d.apk.sha256)，在下载目录用 PowerShell 运行 `Get-FileHash .\InTheSea-v0.28.3-M28d.apk -Algorithm SHA256`。该 APK 的 SHA-256 应为
 
 ```text
-05c30a6d5e425f4ee493f759be576f545f6bdac006d4f53e77b174f359bc5036
+afb61883b80b5662f06f43ffff8983e3bf75e5f4b77c6c254569316f162c6c76
 ```
 
-使用 Android SDK 的 `apksigner verify --print-certs InTheSea-v0.28.2-M28c.apk` 检查签名。M27、M28 和 M28c 使用相同的发布证书，证书的 SHA-256 应为
+使用 Android SDK 的 `apksigner verify --print-certs InTheSea-v0.28.3-M28d.apk` 检查签名。M27、M28、M28b、M28c 和 M28d 使用相同的发布证书，证书的 SHA-256 应为
 
 ```text
 2D45524F74966834B129BE8E6DC7BE8C3F1CDE417C4EC0D3058852C977F61FAC
@@ -59,10 +59,17 @@ M28c 的版本名为 `0.28.2-M28c`，版本码为 **38**。下载 [SHA-256 校�
 
 ## 从找片到续播
 
-- **浏览推荐**　切换电影或剧集，横滑标签栏选择分类。下滑浏览时字标和切换栏收起，反向滚动即可唤回。回到顶部下拉刷新，点右侧调节图标可隐藏或添加标签。
-- **搜索与筛选**　点海报按片名查找，或点放大镜输入影片、演员、导演。可以多选类型，也可以一键清除筛选。从详情返回时，原来的关键词、筛选和滚动位置都会保留。
+- **浏览首页**　切换电影或剧集，横滑标签栏选择分类。下滑浏览时字标和切换栏收起，反向滚动即可唤回。回到顶部下拉刷新，点右侧调节图标可隐藏或添加标签。
+- **发起搜索**　点放大镜，输入片名、演员或导演，也可以直接点一条搜索历史。点首页海报会立即搜索对应片名。
+- **继续浏览结果**　可以多选影片类型，也可以一键清除筛选。看过详情后，用系统返回或左上角返回键继续浏览刚才的列表。
 - **选线路和集数**　点「全部」展开线路。测速更新时，列表保持展开，当前选择不会随排序改变。超过 36 集时，每 24 集分为一组，续播会定位到相应区间。
 - **待看与历史**　点星标加入待看。换线成功后，详情和历史会跟随实际播放的线路。从历史点进影片，可以接着上次的集数和进度播放，也可以单独删除记录。
+
+### 「为你推荐」如何选片
+
+本机有至少两条带影片类型的观看记录后，首页会出现「为你推荐」。应用按最常看的类型匹配当前站点的标签。例如，常看国产剧时，在电影页推荐「华语」，在剧集页推荐「国产剧」。
+
+如果站点没有对应标签，或偏好标签的首屏没有有效影片，应用会优先尝试同类的「热门」片单。翻页沿用首屏实际显示的分类，下拉刷新时再根据观看记录重新选择。手动选定的标签不会被替换。网络请求失败时，可以点「重试」。
 
 ### 线路测速
 
@@ -83,6 +90,10 @@ M28c 的版本名为 `0.28.2-M28c`，版本码为 **38**。下载 [SHA-256 校�
 
 <details>
 <summary>查看更多界面</summary>
+
+| 电影首页 | 线路测速 | 详情选线 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/13-m28c-home.png" width="246" alt="电影首页的影片海报和标签栏"> | <img src="docs/screenshots/14-m28c-search.png" width="246" alt="海报角标显示线路实测延迟或测速中"> | <img src="docs/screenshots/15-m28c-detail.png" width="246" alt="详情页显示可切换的线路与集数"> |
 
 | 深色首页 | 类型筛选 | 标签管理 |
 | :---: | :---: | :---: |
@@ -148,4 +159,4 @@ M28c 的版本名为 `0.28.2-M28c`，版本码为 **38**。下载 [SHA-256 校�
 - 发布前核对包名、版本码和证书。单独保存对应版本的 `app/build/outputs/mapping/release/mapping.txt`，供崩溃堆栈还原使用。
 - 请勿提交密钥、口令、签名配置或 APK。应用安装包通过 GitHub Releases 分发。
 
-[M28c 首页、返回与续播验证](docs/M28c-validation.md) · [M28 线路测速、播放器与升级验证](docs/M28-validation.md) · [M27 性能优化记录](docs/M27-validation.md) · [M27 界面与交互验证](docs/M27-ui-validation.md)
+[M28d 推荐与搜索验证](docs/M28d-validation.md) · [M28c 首页、返回与续播验证](docs/M28c-validation.md) · [M28 线路测速、播放器与升级验证](docs/M28-validation.md) · [M27 性能优化记录](docs/M27-validation.md) · [M27 界面与交互验证](docs/M27-ui-validation.md)

@@ -140,6 +140,12 @@ fun HomeScreen(
     LaunchedEffect(searching) {
         if (!searching) searchViewModel.cancel()
     }
+    // 只在首页主动发起新搜索时清理旧页面。详情返回仍复用原有筛选和滚动位置。
+    fun openSearch(title: String? = null) {
+        searchState.removeState("search")
+        if (title.isNullOrBlank()) searchViewModel.onQueryChange("") else searchViewModel.submit(title)
+        onSearchChange(true)
+    }
     val closeSearch = { onSearchChange(false) }
     BackHandler(enabled = searching, onBack = closeSearch)
 
@@ -178,11 +184,8 @@ fun HomeScreen(
                     viewModel = viewModel,
                     gridState = gridState,
                     headerState = headerState,
-                    onSearchEntryClick = { onSearchChange(true) },
-                    onPickTitle = { title ->
-                        searchViewModel.submit(title)
-                        onSearchChange(true)
-                    },
+                    onSearchEntryClick = { openSearch() },
+                    onPickTitle = ::openSearch,
                 )
             }
         }

@@ -74,9 +74,12 @@ class HomeViewModel @Inject constructor(
     private var fetchJob: Job? = null
     private val tagsCache = mutableMapOf<String, List<String>>()
 
-    private val recommendation = historyDao.observeTypes()
-        .map { types -> RecommendTagMapper.bestTag(types.groupingBy { it }.eachCount()) }
-        .distinctUntilChanged()
+    private val recommendation = combine(
+        historyDao.observeTypes(),
+        internal.map { it.isTv }.distinctUntilChanged(),
+    ) { types, isTv ->
+        RecommendTagMapper.bestTag(types.groupingBy { it }.eachCount(), isTv)
+    }.distinctUntilChanged()
 
     val uiState: StateFlow<HomeUiState> = combine(
         recommendation,
@@ -314,22 +317,22 @@ class HomeViewModel @Inject constructor(
     private suspend fun fetch(base: String, replace: Boolean, refresh: RefreshContext? = null) {
         val snapshot = internal.value
         val tag = snapshot.activeTag
-        // 观看历史更新后「为你推荐」可能变成另一个标签。翻页沿用首屏的实际标签，刷新再重新计算。
-        val target = when {
-            !replace && snapshot.page.requestTag != null -> snapshot.page.requestTag
-            tag == RECOMMEND_LABEL -> recommendation.first() ?: "热门"
-            else -> tag
-        }
         val type = if (snapshot.isTv) "tv" else "movie"
-        val pageStart = if (replace) 0 else snapshot.page.start + FEED_PAGE_SIZE
-        val fetched = douban.recommend(base, target, type, pageStart)
         if (!replace) {
+            // 翻页沿用首屏实际使用的标签，即使观看历史已变化也不能混入另一份片单。
+            val target = snapshot.page.requestTag ?: tag
+            val fetched = douban.recommend(base, target, type, snapshot.page.start + FEED_PAGE_SIZE)
             internal.value = internal.value.copy(
                 page = snapshot.page.append(fetched),
                 loading = false,
                 error = if (fetched == null) "下一页加载失败" else null,
             )
             return
+        }
+        val (target, fetched) = if (tag == RECOMMEND_LABEL) {
+            douban.recommendedFirstPage(base, type, recommendation.first(), snapshot.serverTags)
+        } else {
+            tag to douban.recommend(base, tag, type, 0)
         }
         val old = snapshot.page.items
         val decision = FeedMergePolicy.decideReplace(old, fetched)
